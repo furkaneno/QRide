@@ -1,0 +1,36 @@
+# Manual device testing checklist
+
+Do not enable `NEXT_PUBLIC_ENABLE_EXPERIMENTAL_USERNAME_LINK` or call the WhatsApp integration "working" until every box passes on real devices.
+
+Run each on **iPhone (Safari)** and **Android (Chrome)**:
+
+- [ ] Scan a printed QR: public page opens fast, no horizontal scroll, safe areas correct
+- [ ] Turkish characters and emoji in a custom message arrive intact
+- [ ] Owner with WhatsApp-generated link: WhatsApp opens the right chat with the message prefilled
+- [ ] Owner with username only and experiment OFF: copy-username and copy-message fallback shown
+- [ ] Experiment ON: does `wa.me/<username>?text=` open the chat? Is the text prefilled?
+- [ ] Owner has a Username Key set: what does the visitor see? Does the flow still make sense?
+- [ ] WhatsApp installed vs not installed: fallback card and retry button behave
+- [ ] Browser Back from WhatsApp returns to the page with the selected message kept
+- [ ] Inactive, suspended, unclaimed and unknown tokens show the right pages
+- [ ] Activation on a phone: sign-up, code entry, success, preview
+- [ ] Transfer: owner creates code, second account claims, old username is gone
+- [ ] Admin: generate 10, download codes CSV, print sheet, deactivate, suspend, revoke code
+
+## Added: ordering, activation and print
+- [ ] Print the sticker PDF at 100% scale (no "fit to page"): sticker measures 60 mm wide
+- [ ] Scan a printed sticker with iPhone camera and Android camera: opens /q/<token> with "QR'ımı Tanımla"
+- [ ] Complete the activation on the phone: create account on the same page, code pre-filled from `?code=`, success message
+- [ ] Open the activation .xlsx in Excel (Windows + Mac) and Excel on a phone: 7 separate columns
+- [ ] Open the CSV in your Excel (Turkish and English UI): columns split, Turkish characters intact
+- [ ] Revoke an unused code and confirm activation is refused
+
+## Added: "WhatsApp'ı Aç" strategy (all unverified until you tick these)
+- [ ] iPhone Safari, owner with wa.me link: chat opens with message filled; message also on clipboard
+- [ ] iPhone Safari, username only: `whatsapp://` opens the WhatsApp app; paste works; WhatsApp NOT installed: what does Safari show?
+- [ ] Android Chrome, username only: intent opens WhatsApp; not installed: lands on whatsapp.com
+- [ ] Android with WhatsApp Business only (package differs): does the intent open it?
+- [ ] In-app browsers (Instagram, Facebook, camera apps): do the schemes open?
+- [ ] Desktop: WhatsApp Web opens in a new tab, popup not blocked
+- [ ] Clipboard feedback: "Message copied" appears; on a device where copying fails, the amber notice appears
+- [ ] Revoked code shows the explicit "revoked" message on /activate/<token>

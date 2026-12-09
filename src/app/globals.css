@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { @apply bg-paper font-sans text-ink antialiased; overflow-x: hidden; }
+:focus-visible { outline: 2px solid #168B62; outline-offset: 2px; }
+.pb-safe { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+@page { size: A4; margin: 10mm; }
+.print-only { display: none; }
+@media print {
+  body { background: #fff; }
+  .no-print, [data-sonner-toaster] { display: none !important; }
+  .print-only { display: block; }
+  /* 3 stickers per row, 60 mm wide; every page is one explicit grid so breaks are predictable */
+  .print-page { display: grid; grid-template-columns: repeat(3, 60mm); gap: 5mm; justify-content: center; break-after: page; }
+  .print-page:last-child { break-after: auto; }
+  .print-page img { display: block; width: 60mm; height: auto; break-inside: avoid; }
+}

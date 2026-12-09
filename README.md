@@ -1,0 +1,121 @@
+# QRide – smart QR vehicle contact platform
+
+A QR tag for a windshield. Anyone who scans it can message the owner on WhatsApp **without the owner's phone number ever being collected or shown**. Next.js (App Router) + TypeScript + Tailwind + Firebase Auth + Firestore. No paid APIs, no backend server, no WhatsApp Business API.
+
+## 1. Run locally (Windows PowerShell)
+
+```powershell
+npm install
+Copy-Item .env.local.example .env.local   # then fill in the Firebase values
+npm run dev                                # http://localhost:3000
+```
+
+Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
+
+## 2. Firebase setup
+
+1. <https://console.firebase.google.com> > **Add project** (Analytics not needed).
+2. **Project settings > Your apps > Web (`</>`)** > register an app. Copy the config values into `.env.local`.
+3. **Build > Authentication > Get started > Sign-in method > Email/Password > Enable.**
+4. **Build > Firestore Database > Create database** (production mode, pick a region).
+5. Deploy the security rules (choose one):
+   - Console: Firestore > **Rules** tab, paste the content of `firestore.rules`, **Publish**.
+   - CLI: `npm i -g firebase-tools`, `firebase login`, copy `.firebaserc.example` to `.firebaserc` with your project id, then `firebase deploy --only firestore`.
+6. **Authentication > Settings > Authorized domains**: add your production domain (localhost is there by default).
+
+## 3. Create the first administrator (no default password exists)
+
+1. Run the app, open `/login`, **Create account** with your own email and password.
+2. Firebase console > **Authentication > Users**: copy your account's **User UID**.
+3. Firestore > **Start collection** `admins` > Document ID = your UID > add one field, e.g. `createdAt` (timestamp). Clients can never write this collection; only the console can.
+4. Reload the app. An **Admin** link appears in the dashboard sidebar, or go to `/admin`.
+
+## 4. Generate QR inventory
+
+`/admin/inventory` > generate 1, 10, 50 or 100 QR codes. Then:
+
+- **Download activation codes (CSV)** immediately. Codes are stored only as SHA-256 hashes and are never shown again. Put each code on an insert inside the product box.
+- **Print QR sheet**: QR + short token only, no codes, no private data.
+- Lost or leaked insert? **Revoke code** on an unclaimed QR issues a replacement.
+
+## 4b. Sticker printing, PDF and Excel exports
+
+- After generating a batch, a dialog offers: **sticker PDF** (A4, 3 x 3 stickers per page, 12 pages for 100 QRs), **Print stickers**, and the **activation codes** as `.xlsx` (and CSV).
+- Each sticker is 60 x 88 mm: dark green QRide card with logo and square QR, a dashed perforation line, and a tear-off strip with the code as `XXXX XXXX XXXX XXXX` and the note "Bu kısmı aktif ettikten sonra koparıp atınız".
+- The code is on the sticker, so anyone holding an untorn sticker can activate it. Keep printed stock private. Codes exist in readable form **only** on that dialog; later reprints from the table are QR-only.
+- Excel: use the `.xlsx` files, they always open in separate columns. The CSV (UTF-8 BOM, `;`, `sep=;` first line) is a fallback: Excel honours it, but LibreOffice/Google Sheets may need you to pick the separator.
+- Columns: `token, activation_code, status, url, batch, created, activated`.
+- **Revoke code** (admin table, unclaimed QRs): flags the code `revoked`; activation then says it was revoked. **Issue new code** creates a replacement. **Republish `firestore.rules`** after updating (revoked flag, admin updates, signed-in `get` of a code you already know).
+
+## 4d. One QR, two behaviours (how it is wired)
+
+The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:
+
+| Status | What a scan does |
+|---|---|
+| `unclaimed` | goes straight to `/activate/<token>` (any `?code=`/`#code=` is carried over): create account or log in, 4-4-4-4 code, WhatsApp username |
+| `active` | the visitor screen: username, messages, **WhatsApp'ı Aç**. No login, no activation prompt, only the public document is read |
+| `inactive` | polite inactive page with an owner log-in link |
+| `suspended` / unknown | unavailable / not found |
+
+`/activate/<token>` of an already active QR shows "already active" with a link to `/q/<token>`; the transfer form appears only after "I received a transfer code" (or when the link carries `?code=`). Tokens are accepted in lower case too. The admin inventory page shows the address every QR will contain and warns loudly if it is `localhost` or not https: **set `NEXT_PUBLIC_SITE_URL` to your real https domain and rebuild before generating or printing.**
+
+## 4c. Customer flow
+
+1. Landing primary button **QR'ı Aktive Et** opens `/activate`: the buyer types the 12-character QR ID printed under the QR (or pastes the link) and continues. Scanning the sticker with the camera skips this step.
+2. `/activate/<token>` shows **QR'ımı Tanımla**: create an account or log in **on the same page**, type or pre-fill the code (`?code=` or `#code=`, removed from the address bar after reading), enter the WhatsApp username (and optionally the WhatsApp-generated link), and get "QR'ınız hazır, güvenle kullanabilirsiniz" with Preview and Dashboard buttons.
+3. Anyone else scanning gets `/q/<token>` with no login: username, preset messages, custom message with a character counter, and the **WhatsApp'ı Aç** button.
+
+## 5. How it works
+
+| Step | What happens |
+|---|---|
+| Admin generates a QR | `qrCodes/{token}` (private), `publicQr/{token}` (status `unclaimed`), `activationCodes/{sha256(code)}` |
+| Owner scans, signs in, enters the code and username at `/activate/{token}` | One atomic batch: sets owner, marks code used, writes public profile. Rules verify the code server-side. |
+| Visitor scans `/q/{token}` | Reads only `publicQr/{token}` (get by token, no listing) |
+| Owner changes username | Updates `publicQr` only. The token and printed QR never change. |
+| Transfer | Owner creates a one-time transfer code (7 days). New owner enters it at `/activate/{token}`. Old username, link and profile are overwritten. |
+
+Tokens: 12 chars from a 32-symbol alphabet using `crypto.getRandomValues` (about 60 bits). Codes: 16 chars (about 80 bits).
+
+Collections: `qrCodes`, `publicQr`, `activationCodes`, `users`, `admins`, `auditLogs`. (Admin authorization uses `admins` instead of an `adminSettings` collection.)
+
+## 6. WhatsApp integration: read this
+
+All URL logic is in `src/lib/whatsapp-service.ts`.
+
+- `https://wa.me/<phone>?text=` is officially documented but needs a phone number, which this product never stores. It is **not** used.
+- Username links `https://wa.me/<username>`: several third-party sites say WhatsApp documents this, but I could not find it on WhatsApp's own click-to-chat page, and one developer report (months old) found it did not resolve. **Unverified, so it is off by default.**
+- **WhatsApp'ı Aç** (all in `src/lib/whatsapp-launch.ts` + `whatsapp-service.ts`), in this order inside the tap:
+  1. The message is copied to the clipboard (Clipboard API, `execCommand` fallback) and the visitor is told whether it worked.
+  2. WhatsApp is launched:
+     - owner has a valid `wa.me` link: that link with `?text=` (desktop: new tab);
+     - username only: iOS `whatsapp://`, Android a Chrome `intent://` URL with a whatsapp.com fallback, desktop WhatsApp Web in a new tab. **These only launch WhatsApp, not the username's chat**: there is no verified deep link for that, so the visitor searches the username and pastes.
+     - experimental `wa.me/<username>` stays off unless `NEXT_PUBLIC_ENABLE_EXPERIMENTAL_USERNAME_LINK=true`.
+  3. "Copy username", "Copy message", "Try again" and "Open WhatsApp Web" stay available.
+  iOS Safari may show an "invalid address" alert when WhatsApp is not installed; that behavior has not been tested here.
+- The app never claims delivery. Visitors press Send themselves.
+- Username rules (3–35 chars, starts with a letter, letters/digits/`_`/`.`, no `..`, no domain-like names) come from third-party summaries. Check WhatsApp's Help Center and edit `validateUsername` if they differ.
+
+Follow `docs/DEVICE_TESTING.md` on real phones before turning the experimental flag on.
+
+## 7. Deploy
+
+Dynamic routes (`/q/[token]`, `/activate/[token]`) need a Next.js runtime, so a static Firebase Hosting export will not work. Use **Vercel** (add the same env vars, set `NEXT_PUBLIC_SITE_URL` to your real domain) or **Firebase App Hosting**. Set `NEXT_PUBLIC_SITE_URL` **before printing QR codes**: it is embedded in every QR.
+
+## 8a. Branding
+
+The logo (scan frame + chat bubble) lives in one place, `src/config/logo.ts`, and is drawn from that data by the header logo (`components/layout/logo.tsx`), the stickers (`lib/sticker.ts`) and the generated icons (`src/app/icon.svg`, `favicon.ico`, `apple-icon.png`, `public/logo.svg`, `public/icon-512.png`). To change it, edit that file and re-generate the icon files. The Next.js "N" dev badge is switched off in `next.config.ts` (`devIndicators: false`).
+
+## 8. Customize
+
+- Brand name, contact email, preset messages: `src/config/site.ts`
+- English/Turkish copy: `src/config/i18n.ts`
+- Colors: `tailwind.config.ts`
+- Replace placeholder legal text in `/privacy` and `/terms` with lawyer-reviewed versions.
+
+## 9. Status
+
+Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 126 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
+
+**Not verified:** Firestore rules were written carefully but not run against the Firebase emulator. Test them (`firebase emulators:start`) before launch, especially activation, transfer and admin flows. The full flow was not run against a live Firebase project. WhatsApp behavior on iPhone and Android is untested (see below).

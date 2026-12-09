@@ -1,0 +1,138 @@
+rules_version = '2';
+
+// QRide security model
+//  - publicQr/{token}  : the ONLY data a visitor can read (username, link, optional profile). Get by token only, no listing.
+//  - qrCodes/{token}   : private record (ownerId, activation hash). Owner + admin only.
+//  - activationCodes/{sha256(code)} : one-time activation / transfer codes. Never readable by clients except admins;
+//                        rules read them internally to verify a claim.
+//  - admins/{uid}      : created by hand in the Firebase console. Clients can never write it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function qrDoc(token) { return /databases/$(database)/documents/qrCodes/$(token); }
+    function codeDoc(hash) { return /databases/$(database)/documents/activationCodes/$(hash); }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function optStr(d, k, max) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= max); }
+
+    // ---------- publicQr ----------
+    function validPublicShape(d) {
+      return d.keys().hasOnly(['status','whatsappUsername','whatsappLink','displayName','vehicleNickname','description','updatedAt'])
+        && d.whatsappUsername is string
+        && d.whatsappUsername.matches('^[a-z][a-z0-9_.]{2,34}$')
+        && (d.whatsappLink == null || (d.whatsappLink is string && d.whatsappLink.size() <= 300
+             && d.whatsappLink.matches('^https://wa\\.me/.+')))
+        && optStr(d, 'displayName', 60) && optStr(d, 'vehicleNickname', 60) && optStr(d, 'description', 160)
+        && d.updatedAt == request.time;
+    }
+    function ownerMayWritePublic(token) {
+      let after = getAfter(qrDoc(token)).data;
+      return signedIn()
+        && after.ownerId == request.auth.uid
+        && after.status in ['active','inactive']
+        && request.resource.data.status == after.status
+        && validPublicShape(request.resource.data);
+    }
+
+    match /publicQr/{token} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.status == 'unclaimed';
+      allow update: if isAdmin() || ownerMayWritePublic(token);
+      allow delete: if false;
+    }
+
+    // ---------- qrCodes ----------
+    function ownerSwitch() {
+      return signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid
+        && resource.data.status in ['active','inactive']
+        && request.resource.data.status in ['active','inactive']
+        && changedKeys().hasOnly(['status','updatedAt','pendingTransferHash']);
+    }
+    function claimAllowed(token) {
+      let a = request.resource.data;
+      let c = get(codeDoc(a.claimedWithHash)).data;
+      return signedIn()
+        && a.ownerId == request.auth.uid
+        && resource.data.ownerId != request.auth.uid
+        && a.status == 'active'
+        && c.qrToken == token
+        && c.used == false
+        && c.get('revoked', false) == false
+        && (c.expiresAt == null || c.expiresAt > request.time)
+        && ((c.kind == 'activation' && resource.data.status == 'unclaimed')
+            || (c.kind == 'transfer' && resource.data.status in ['active','inactive'] && c.fromOwner == resource.data.ownerId))
+        && changedKeys().hasOnly(['ownerId','status','activatedAt','updatedAt','claimedWithHash','pendingTransferHash']);
+    }
+
+    match /qrCodes/{token} {
+      allow get, list: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isAdmin() && request.resource.data.status == 'unclaimed' && request.resource.data.ownerId == null;
+      allow update: if isAdmin() || ownerSwitch() || claimAllowed(token);
+      allow delete: if false;
+    }
+
+    // ---------- activationCodes (document id = sha256 hash) ----------
+    function validTransferCreate(hash) {
+      let d = request.resource.data;
+      return signedIn()
+        && d.keys().hasOnly(['kind','qrToken','fromOwner','used','createdAt','expiresAt'])
+        && d.kind == 'transfer' && d.used == false && d.fromOwner == request.auth.uid
+        && get(qrDoc(d.qrToken)).data.ownerId == request.auth.uid
+        && d.expiresAt is timestamp && d.expiresAt <= request.time + duration.value(8, 'd')
+        && d.createdAt == request.time;
+    }
+    function markUsed() {
+      let after = getAfter(qrDoc(resource.data.qrToken)).data;
+      return signedIn()
+        && resource.data.used == false && request.resource.data.used == true
+        && changedKeys().hasOnly(['used','usedAt'])
+        && after.claimedWithHash == resource.id
+        && after.ownerId == request.auth.uid;
+    }
+
+    match /activationCodes/{hash} {
+      // get (never list): lets the claim form say WHY a code is refused. The id is sha256 of an 80-bit secret, so only
+      // someone who already holds the code can address this document.
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin() || validTransferCreate(hash);
+      allow update: if isAdmin() || markUsed();
+      allow delete: if isAdmin() || (signedIn() && resource.data.kind == 'transfer' && resource.data.fromOwner == request.auth.uid && resource.data.used == false);
+    }
+
+    // ---------- users, admins, logs ----------
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','displayName','email','createdAt'])
+        && request.resource.data.uid == uid;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['action','qrToken','actorId','createdAt'])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.action is string && request.resource.data.action.size() < 40
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { PublicQr } from "@/types";
+
+const getPublicQr = vi.fn();
+const openExternal = vi.fn();
+const openNewTab = vi.fn();
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+const copyText = vi.fn<(t: string) => Promise<boolean>>(async () => true);
+vi.mock("@/lib/firebase", () => ({ isFirebaseConfigured: true }));
+vi.mock("@/lib/qr-service", () => ({ getPublicQr: (t: string) => getPublicQr(t) }));
+vi.mock("@/lib/navigate", () => ({ openExternal: (u: string) => openExternal(u), openNewTab: (u: string) => openNewTab(u) }));
+vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), copyText: (t: string) => copyText(t) }));
+
+import { PublicQrView } from "@/components/qr/public-qr-view";
+
+const TOKEN = "A8X92KB7Y3MN";
+const base: PublicQr = { token: TOKEN, status: "active", whatsappUsername: "furkan34", whatsappLink: "https://wa.me/furkan34", displayName: null, vehicleNickname: null, description: null };
+
+const UA = { iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36", desktop: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36" };
+const setUA = (ua: string) => Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
+beforeEach(() => { replace.mockReset(); window.history.replaceState(null, "", "/"); getPublicQr.mockReset(); openExternal.mockReset(); openNewTab.mockReset(); copyText.mockReset(); copyText.mockResolvedValue(true); setUA(UA.iphone); });
+afterEach(cleanup);
+
+describe("public QR page", () => {
+  it("active + owner link: selecting a preset opens the prefilled WhatsApp link", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    expect(await screen.findByText("@furkan34")).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(copyText).toHaveBeenCalledWith("Your headlights appear to be on.");
+    expect(copyText.mock.invocationCallOrder[0]).toBeLessThan(openExternal.mock.invocationCallOrder[0]); // copy starts first, inside the tap
+    const url = new URL(openExternal.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe("https://wa.me/furkan34");
+    expect(url.searchParams.get("text")).toBe("Your headlights appear to be on.");
+    expect(await screen.findByText(/message copied to your clipboard/i)).toBeTruthy();
+    expect(screen.getByText(/didn.t open/i)).toBeTruthy();
+  });
+  it("requires a selection and a non-empty custom message, and never navigates without them", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(screen.getByRole("alert").textContent).toMatch(/choose a message/i);
+    await user.click(screen.getByRole("radio", { name: /write your own message/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(screen.getByRole("alert").textContent).toMatch(/write a message/i);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+  it("custom message with Turkish characters is URL-encoded", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /write your own message/i }));
+    await user.type(screen.getByRole("textbox"), "Işık açık, çıkış kapalı");
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(new URL(openExternal.mock.calls[0][0]).searchParams.get("text")).toBe("Işık açık, çıkış kapalı");
+  });
+  it.each([
+    ["iphone", "app", "whatsapp://"],
+    ["android", "app", "intent://send/"],
+  ] as const)("username only on %s: copies the message, launches WhatsApp (not a made-up chat URL), tells the visitor what to do", async (ua, _k, prefix) => {
+    setUA(UA[ua]);
+    getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(copyText).toHaveBeenCalledWith("Your headlights appear to be on.");
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(openExternal.mock.calls[0][0].startsWith(prefix)).toBe(true);
+    expect(openExternal.mock.calls[0][0]).not.toMatch(/wa\.me|furkan34/);
+    expect(await screen.findByText(/message copied to your clipboard/i)).toBeTruthy();
+    expect(screen.getByText(/search the username above/i)).toBeTruthy();
+  });
+  it("username only on desktop: WhatsApp Web in a new tab", async () => {
+    setUA(UA.desktop);
+    getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(openNewTab).toHaveBeenCalledWith("https://web.whatsapp.com/");
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+  it("clipboard failure is reported honestly and WhatsApp still opens", async () => {
+    copyText.mockResolvedValue(false);
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/couldn.t copy automatically/i)).toBeTruthy();
+    expect(screen.queryByText(/message copied to your clipboard/i)).toBeNull();
+  });
+  it("backup buttons are present after opening and Retry runs the flow again", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    expect(await screen.findByRole("button", { name: /copy username/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /copy message/i })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+    expect(openExternal).toHaveBeenCalledTimes(2);
+  });
+  it("shows a live character counter for custom messages", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /write your own message/i }));
+    await user.type(screen.getByRole("textbox"), "merhaba");
+    expect(screen.getByText("7/300 characters")).toBeTruthy();
+  });
+  it("never renders a phone number, email or internal id fields", async () => {
+    getPublicQr.mockResolvedValue({ ...base, displayName: "Furkan" });
+    const { container } = render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    expect(container.textContent).not.toMatch(/\+?\d{9,}/);
+    expect(container.textContent).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i);
+  });
+  it.each([
+    ["inactive", /currently inactive/i],
+    ["suspended", /unavailable/i],
+    ["unclaimed", /isn.t activated yet/i],
+  ] as const)("%s status shows its own page and no contact form", async (status, re) => {
+    getPublicQr.mockResolvedValue({ ...base, status });
+    render(<PublicQrView token={TOKEN} />);
+    expect(await screen.findByText(re)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /open whatsapp/i })).toBeNull();
+  });
+  it("unclaimed page links to activation for this token", async () => {
+    getPublicQr.mockResolvedValue({ ...base, status: "unclaimed" });
+    render(<PublicQrView token={TOKEN} />);
+    const link = await screen.findByRole("link", { name: /set up my qr/i });
+    expect(link.getAttribute("href")).toBe(`/activate/${TOKEN}`);
+  });
+  it("unknown token: not-found page", async () => {
+    getPublicQr.mockResolvedValue(null);
+    render(<PublicQrView token={TOKEN} />);
+    expect(await screen.findByText(/qr code not found/i)).toBeTruthy();
+  });
+  it("malformed token never queries the database", async () => {
+    render(<PublicQrView token="../../admins" />);
+    expect(await screen.findByText(/qr code not found/i)).toBeTruthy();
+    expect(getPublicQr).not.toHaveBeenCalled();
+  });
+  it("network failure shows a friendly error with retry, not the raw error", async () => {
+    getPublicQr.mockRejectedValueOnce(new Error("FirebaseError: unavailable secret-detail"));
+    render(<PublicQrView token={TOKEN} />);
+    expect(await screen.findByText(/couldn.t load this page/i)).toBeTruthy();
+    expect(screen.queryByText(/secret-detail/)).toBeNull();
+    getPublicQr.mockResolvedValueOnce(base);
+    await userEvent.setup().click(screen.getByRole("button", { name: /reload/i }));
+    await waitFor(() => expect(screen.getByText("@furkan34")).toBeTruthy());
+  });
+
+  it("ONE QR, two behaviours: an unclaimed QR sends the scanner straight into activation (no visitor form)", async () => {
+    getPublicQr.mockResolvedValue({ ...base, status: "unclaimed" });
+    render(<PublicQrView token={TOKEN} />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/activate/${TOKEN}`));
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+  it("carries a ?code= / #code= from the scanned link into the activation page", async () => {
+    window.history.replaceState(null, "", `/q/${TOKEN}?code=abcd#x=1`);
+    getPublicQr.mockResolvedValue({ ...base, status: "unclaimed" });
+    render(<PublicQrView token={TOKEN} />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/activate/${TOKEN}?code=abcd#x=1`));
+  });
+  it("an ACTIVE QR never redirects: visitors get the contact screen without any login or activation prompt", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.queryByText(/log in|giriş|activate|aktivasyon|set up my qr/i)).toBeNull();
+  });
+  it("inactive / suspended / unknown never redirect to activation", async () => {
+    for (const status of ["inactive", "suspended"] as const) {
+      getPublicQr.mockResolvedValue({ ...base, status });
+      const r = render(<PublicQrView token={TOKEN} />);
+      await waitFor(() => expect(getPublicQr).toHaveBeenCalled());
+      r.unmount(); getPublicQr.mockReset();
+    }
+    getPublicQr.mockResolvedValue(null);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText(/qr code not found/i);
+    expect(replace).not.toHaveBeenCalled();
+  });
+  it("inactive page gives the owner a way back in", async () => {
+    getPublicQr.mockResolvedValue({ ...base, status: "inactive" });
+    render(<PublicQrView token={TOKEN} />);
+    expect((await screen.findByRole("link", { name: /are you the owner/i })).getAttribute("href")).toBe("/login?next=/dashboard");
+  });
+  it("tolerates a lower-cased token in the link", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN.toLowerCase()} />);
+    await screen.findByText("@furkan34");
+    expect(getPublicQr).toHaveBeenCalledWith(TOKEN);
+  });
+});
