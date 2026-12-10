@@ -1,0 +1,153 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Download, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { CopyButton } from "@/components/qr/copy-button";
+import { Badge, Button, Dialog, Input, Textarea } from "@/components/ui";
+import { adminResetToUnclaimed, adminSetStatus, adminUpdateProfile, getQrDetails, reissueActivationCodes, saveAdminNote, type GeneratedItem, type QrDetails } from "@/lib/admin-service";
+import { friendlyError } from "@/lib/firestore";
+import { displayStatus, formatSerial } from "@/lib/serial";
+import { renderSticker } from "@/lib/sticker";
+import { downloadDataUrl, qrUrl } from "@/lib/utils";
+import type { QrRecord, QrStatus } from "@/types";
+
+export interface Fresh { batchId: string; items: GeneratedItem[]; createdAt: Date }
+
+const STATUS_LABEL: Record<string, string> = { unclaimed: "Unclaimed", active: "Active", deactivated: "Deactivated", suspended: "Suspended", code_revoked: "Code revoked" };
+const TONE = { unclaimed: "unclaimed", active: "active", deactivated: "inactive", suspended: "suspended", code_revoked: "suspended" } as const;
+const date = (t: { toDate(): Date } | null | undefined) => (t ? t.toDate().toLocaleString() : "-");
+const msg = (e: unknown) => (e instanceof Error && !(e as { code?: string }).code ? e.message : friendlyError(e));
+
+export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDelete }: {
+  record: QrRecord; uid: string; onClose: () => void; onChanged: () => Promise<void> | void; onFresh: (f: Fresh) => void; onDelete: (r: QrRecord) => void;
+}) {
+  const [details, setDetails] = useState<QrDetails | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [status, setStatus] = useState<QrStatus>(record.status);
+  const [username, setUsername] = useState("");
+  const [link, setLink] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmReissue, setConfirmReissue] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const url = qrUrl(record.token);
+  const ds = displayStatus(record);
+  const owned = !!record.ownerId;
+  const unclaimed = record.status === "unclaimed";
+
+  useEffect(() => {
+    let alive = true;
+    setDetails(null); setLoadError(false);
+    getQrDetails(record).then((d) => {
+      if (!alive) return;
+      setDetails(d); setUsername(d.profile?.whatsappUsername ?? ""); setLink(d.profile?.whatsappLink ?? ""); setNote(d.note);
+    }).catch(() => alive && setLoadError(true));
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record.token, record.ownerId, record.status]);
+  useEffect(() => { setStatus(record.status); }, [record.status]);
+  useEffect(() => { try { setPreview(renderSticker({ url, token: record.token }, 6)); } catch { setPreview(null); } }, [url, record.token]);
+
+  async function run(key: string, fn: () => Promise<unknown>, ok: string) {
+    setBusy(key);
+    try { await fn(); toast.success(ok); await onChanged(); } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
+  }
+
+  async function issueAndDownload() {
+    setBusy("issue");
+    try {
+      const items = await reissueActivationCodes([record], uid);
+      if (!items.length) throw new Error("Only unclaimed QRs can get a new code.");
+      downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code }));
+      onFresh({ batchId: `reissue-${record.token}`, items, createdAt: new Date() });
+      setConfirmReissue(false);
+      await onChanged();
+    } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
+  }
+
+  const statusOptions: QrStatus[] = owned ? ["active", "inactive", "suspended"] : ["unclaimed", "suspended"];
+
+  return (
+    <Dialog open onClose={onClose} title={`${formatSerial(record.token)}`} wide>
+      <div className="space-y-6 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={TONE[ds]}>{STATUS_LABEL[ds]}</Badge>
+          <span className="break-all font-mono text-xs text-muted" translate="no">{url}</span>
+          <CopyButton text={url} label="Copy link" size="sm" />
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-[170px_1fr]">
+          <div className="space-y-2">
+            {preview && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={preview} alt={`Card ${formatSerial(record.token)}`} className="w-full rounded-xl border border-forest/10" />
+            )}
+            {unclaimed ? (
+              <>
+                <label className="flex items-start gap-2 text-xs text-ink"><input type="checkbox" className="mt-0.5" checked={confirmReissue} onChange={(e) => setConfirmReissue(e.target.checked)} />Issue a NEW activation code. The current code stops working.</label>
+                <Button size="sm" className="w-full" disabled={!confirmReissue} loading={busy === "issue"} onClick={issueAndDownload}><Download className="h-4 w-4" />New code + download card</Button>
+              </>
+            ) : (
+              <Button size="sm" variant="secondary" className="w-full" onClick={() => downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token }))}><Download className="h-4 w-4" />Download card PNG</Button>
+            )}
+            {!unclaimed && <p className="text-xs text-muted">Activation codes are stored only as hashes, so an activated QR&apos;s card shows a masked code area.</p>}
+          </div>
+
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+            <dt className="text-muted">Linked user</dt>
+            <dd translate="no">{loadError ? "Could not load" : !details ? "…" : details.owner ? <>{details.owner.email || "(no email)"}{details.owner.displayName ? ` · ${details.owner.displayName}` : ""}<br /><span className="font-mono text-xs text-muted">{details.owner.uid}</span></> : "None"}</dd>
+            <dt className="text-muted">Created</dt><dd>{date(record.createdAt)}</dd>
+            <dt className="text-muted">Activated</dt><dd>{date(record.activatedAt)}</dd>
+            <dt className="text-muted">Updated</dt><dd>{date(record.updatedAt)}</dd>
+            <dt className="text-muted">Batch</dt><dd className="font-mono text-xs" translate="no">{record.batchId ?? "-"}</dd>
+          </dl>
+        </div>
+
+        {owned && (
+          <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
+            <h3 className="font-semibold text-forest">WhatsApp details</h3>
+            <Input label="WhatsApp username" prefix="@" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" spellCheck={false} />
+            <Input label="WhatsApp link (wa.me/…)" value={link} onChange={(e) => setLink(e.target.value)} autoCapitalize="none" spellCheck={false} />
+            <Button size="sm" loading={busy === "profile"} onClick={() => run("profile", () => adminUpdateProfile(record.token, { username, link }), "WhatsApp details saved")}>Save details</Button>
+          </section>
+        )}
+
+        <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
+          <h3 className="font-semibold text-forest">Status</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as QrStatus)} className="h-10 rounded-xl border border-forest/15 bg-white px-3">
+              {statusOptions.map((s) => <option key={s} value={s}>{s === "inactive" ? "Deactivated" : s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+            <Button size="sm" disabled={status === record.status} loading={busy === "status"} onClick={() => run("status", () => adminSetStatus(record.token, status, uid), "Status updated")}>Update status</Button>
+          </div>
+          {unclaimed && <p className="text-xs text-muted">{ds === "code_revoked" ? "This QR's activation code is revoked: it cannot be activated until a new code is issued." : "Unclaimed: waiting for its owner to activate it."}</p>}
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
+          <h3 className="font-semibold text-forest">Admin note <span className="font-normal text-muted">(private, owners never see it)</span></h3>
+          <Textarea label="Note" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          <Button size="sm" variant="secondary" loading={busy === "note"} onClick={() => run("note", () => saveAdminNote(record.token, note, uid), "Note saved")}>Save note</Button>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-red-200 bg-red-50/50 p-4">
+          <h3 className="font-semibold text-red-800">Danger zone</h3>
+          {owned && (
+            <div className="space-y-2">
+              <label className="flex items-start gap-2 text-xs text-ink"><input type="checkbox" className="mt-0.5" checked={confirmReset} onChange={(e) => setConfirmReset(e.target.checked)} />Remove the linked user and erase the WhatsApp username, link and profile. The QR becomes unclaimed and gets a new activation code.</label>
+              <Button size="sm" variant="danger" disabled={!confirmReset} loading={busy === "reset"} onClick={async () => {
+                setBusy("reset");
+                try {
+                  const code = await adminResetToUnclaimed(record, uid);
+                  onFresh({ batchId: `reset-${record.token}`, items: [{ token: record.token, code }], createdAt: new Date() });
+                  setConfirmReset(false); toast.success("QR is unclaimed again"); await onChanged();
+                } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
+              }}>Remove user &amp; reset to unclaimed</Button>
+            </div>
+          )}
+          <Button size="sm" variant="danger" onClick={() => onDelete(record)}><Trash2 className="h-4 w-4" />Delete this QR…</Button>
+        </section>
+      </div>
+    </Dialog>
+  );
+}

@@ -34,3 +34,11 @@ Run each on **iPhone (Safari)** and **Android (Chrome)**:
 - [ ] Desktop: WhatsApp Web opens in a new tab, popup not blocked
 - [ ] Clipboard feedback: "Message copied" appears; on a device where copying fails, the amber notice appears
 - [ ] Revoked code shows the explicit "revoked" message on /activate/<token>
+
+## Added: ziyaretçi sayfası ve admin baskı
+- [ ] iPhone Safari + Android Chrome: the bottom bar (Mesajı kopyala / WhatsApp'ı Aç) stays visible while the browser toolbar shows/hides and when scrolling
+- [ ] "Kullanıcı adını kopyala" and "Mesajı kopyala" really put the text on the clipboard (paste into Notes / WhatsApp)
+- [ ] After "WhatsApp'ı Aç" and coming back, the selected message is still selected
+- [ ] Print a 9-card sheet from desktop Chrome at 100% scale: each card is 60 mm wide, the tear-off strip is on every card, nothing is cut at the page edge
+- [ ] Print a sheet of 12 cards: second page has the remaining 3
+- [ ] Scan a printed card with the phone camera: opens https://qride-live.vercel.app/q/<token>

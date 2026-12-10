@@ -84,16 +84,30 @@ function Notice({ icon, title, body, action }: { icon: React.ReactNode; title: s
   );
 }
 
+/** The visitor's own draft survives a reload / coming back from WhatsApp. Session-only, on their device, never sent anywhere. */
+function readDraft(token: string): { choice: string | null; custom: string } {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(`qride-draft-${token}`) ?? "null");
+    const choice = typeof v?.choice === "string" && (v.choice === "custom" || PRESET_MESSAGES.some((m) => m.id === v.choice)) ? v.choice : null;
+    return { choice, custom: typeof v?.custom === "string" ? v.custom.slice(0, MAX_CUSTOM_MESSAGE) : "" };
+  } catch { return { choice: null, custom: "" }; }
+}
+
 function ContactForm({ qr }: { qr: PublicQr }) {
   const { lang } = useLang();
   const t = dict[lang].pub;
-  const [choice, setChoice] = useState<string | null>(null);
-  const [custom, setCustom] = useState("");
+  const [draft] = useState(() => readDraft(qr.token));
+  const [choice, setChoice] = useState<string | null>(draft.choice);
+  const [custom, setCustom] = useState(draft.custom);
   const [error, setError] = useState<string | null>(null);
-  const [launched, setLaunched] = useState<{ plan: LaunchPlan; copied: boolean | null } | null>(null);
+  const [launched, setLaunched] = useState<{ plan: LaunchPlan } | null>(null);
+  const [copyState, setCopyState] = useState<"ok" | "failed" | null>(null);
+  useEffect(() => { try { sessionStorage.setItem(`qride-draft-${qr.token}`, JSON.stringify({ choice, custom })); } catch { /* storage unavailable */ } }, [qr.token, choice, custom]);
   const username = qr.whatsappUsername ?? "";
 
   const message = choice === "custom" ? cleanMessage(custom) : PRESET_MESSAGES.find((m) => m.id === choice)?.[lang] ?? "";
+
+  useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
   async function go() {
     if (!choice) return setError(t.pickMessage);
@@ -104,11 +118,10 @@ function ContactForm({ qr }: { qr: PublicQr }) {
     // 2) Launch WhatsApp straight away from the same tap so popup blockers and iOS/Android scheme rules are satisfied.
     const r = buildContactLink({ username, whatsappLink: qr.whatsappLink, message });
     const plan = planLaunch(detectPlatform(navigator.userAgent, navigator.maxTouchPoints), r.url);
-    setLaunched({ plan, copied: null });
+    setLaunched({ plan });
     if (plan.newTab) openNewTab(plan.url); else openExternal(plan.url);
-    // 3) Tell the visitor whether the copy worked.
-    const copied = await copying;
-    setLaunched({ plan, copied });
+    // 3) Tell the visitor whether the copy worked (shown in the always-visible action bar).
+    setCopyState((await copying) ? "ok" : "failed");
   }
 
   return (
@@ -120,9 +133,12 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
       <Card className="flex items-center gap-3.5 !p-4">
         <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-forest text-lime"><MessageCircle className="h-6 w-6" /></div>
-        <div className="min-w-0">
-          <p className="truncate text-xl font-semibold text-forest" translate="no">{displayUsername(username)}</p>
-          <p className="flex items-center gap-1 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5 text-emerald" />{t.private}</p>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <p className="max-w-full truncate text-xl font-semibold text-forest" translate="no">{displayUsername(username)}</p>
+            <CopyButton text={displayUsername(username)} label={t.copyUser} doneLabel={t.copied} size="sm" className="px-2.5" />
+          </div>
+          <p className="mt-1 flex items-center gap-1 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5 text-emerald" />{t.private}</p>
           {(qr.vehicleNickname || qr.displayName) && <p className="mt-0.5 truncate text-xs text-ink">{[qr.displayName, qr.vehicleNickname].filter(Boolean).join(" · ")}</p>}
         </div>
       </Card>
@@ -140,24 +156,12 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         )}
       </div>
 
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-
-      <Button size="lg" className="w-full" onClick={go}><ExternalLink className="h-5 w-5" />{t.cont}</Button>
       <p className="text-center text-xs text-muted">{t.note}</p>
 
       {launched && (
-        <Card className="space-y-3 !p-4" role="status">
-          {launched.copied !== null && (
-            <p className={cn("flex items-center gap-2 text-sm font-medium", launched.copied ? "text-emerald" : "text-amber-800")}>
-              {launched.copied ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{launched.copied ? t.copiedNotice : t.copyFailedNotice}
-            </p>
-          )}
+        <Card className="space-y-3 !p-4">
           <p className="text-sm text-ink">{launched.plan.kind === "chat" ? t.hintChat : launched.plan.kind === "web" ? t.hintWeb : t.hintApp}</p>
           <p className="flex items-center gap-2 border-t border-forest/10 pt-3 text-sm font-medium text-forest"><AlertTriangle className="h-4 w-4 text-amber-600" />{t.fallbackTitle}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <CopyButton text={displayUsername(username)} label={t.copyUser} doneLabel={t.copied} size="sm" />
-            <CopyButton text={message} label={t.copyMsg} doneLabel={t.copied} size="sm" />
-          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" size="sm" onClick={go}>{t.retry}</Button>
             <a href={WHATSAPP_WEB} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center justify-center rounded-xl text-sm font-medium text-forest hover:bg-forest/5">{t.openWeb}</a>
@@ -169,6 +173,19 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-emerald" /><p>{t.privacyNote}</p>
       </div>
       <p className="text-center text-xs text-muted">{t.sentinel}</p>
+
+      <div data-testid="action-bar" className="sticky bottom-0 z-20 -mx-4 space-y-2 border-t border-forest/10 bg-paper/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {copyState && (
+          <p role="status" className={cn("flex items-center gap-1.5 text-sm font-medium", copyState === "ok" ? "text-emerald" : "text-amber-800")}>
+            {copyState === "ok" ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{copyState === "ok" ? t.copiedNotice : t.copyFailedNotice}
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <CopyButton text={message} label={t.copyMsg} doneLabel={t.copied} variant="secondary" className="h-12 px-3" disabled={!message} />
+          <Button className="h-12 px-3" onClick={go}><ExternalLink className="h-4 w-4 shrink-0" />{t.cont}</Button>
+        </div>
+      </div>
     </motion.div>
   );
 }

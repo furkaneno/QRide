@@ -42,7 +42,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isAdmin() && request.resource.data.status == 'unclaimed';
       allow update: if isAdmin() || ownerMayWritePublic(token);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // ---------- qrCodes ----------
@@ -74,7 +74,7 @@ service cloud.firestore {
       allow get, list: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
       allow create: if isAdmin() && request.resource.data.status == 'unclaimed' && request.resource.data.ownerId == null;
       allow update: if isAdmin() || ownerSwitch() || claimAllowed(token);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // ---------- activationCodes (document id = sha256 hash) ----------
@@ -104,6 +104,11 @@ service cloud.firestore {
       allow create: if isAdmin() || validTransferCreate(hash);
       allow update: if isAdmin() || markUsed();
       allow delete: if isAdmin() || (signedIn() && resource.data.kind == 'transfer' && resource.data.fromOwner == request.auth.uid && resource.data.used == false);
+    }
+
+    // ---------- admin-only notes about a QR (owners can never read these) ----------
+    match /adminNotes/{token} {
+      allow read, write: if isAdmin();
     }
 
     // ---------- users, admins, logs ----------

@@ -62,7 +62,7 @@ export const Badge = ({ tone = "info", children }: { tone?: keyof typeof badgeTo
 
 export const Skeleton = ({ className }: { className?: string }) => <div className={cn("animate-pulse rounded-xl bg-forest/10", className)} aria-hidden />;
 
-export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+export function Dialog({ open, onClose, title, children, wide = false }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -71,8 +71,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-charcoal/50 p-0 sm:items-center sm:p-4" onClick={onClose} role="presentation">
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="pb-safe w-full max-w-md rounded-t-3xl bg-white p-6 shadow-card sm:rounded-3xl">
+    <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-charcoal/50 p-0 sm:items-center sm:p-4" onClick={onClose} role="presentation">
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={cn("pb-safe max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-6 shadow-card sm:rounded-3xl", wide ? "max-w-2xl" : "max-w-md")}>
         <div className="mb-4 flex items-start justify-between gap-4">
           <h2 className="text-lg font-semibold text-forest">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-muted hover:bg-forest/5"><X className="h-5 w-5" /></button>

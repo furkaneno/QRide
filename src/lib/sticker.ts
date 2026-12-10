@@ -1,12 +1,17 @@
 import QRCode from "qrcode";
 import { LOGO } from "@/config/logo";
+import { formatSerial } from "./serial";
 
 /** Physical sticker: 60 mm wide, 66 mm QR card, plus a 22 mm tear-off activation strip when a code is printed. */
 export const STICKER_MM = { w: 60, top: 66, strip: 22 } as const;
 export const PX_PER_MM = 300 / 25.4; // 300 dpi
-export const stickerHeightMm = (hasCode: boolean) => STICKER_MM.top + (hasCode ? STICKER_MM.strip : 0);
+/** Every card carries the tear-off activation strip, so the height is constant. (The argument is kept for older callers.) */
+export const stickerHeightMm = (_hasCode?: boolean) => STICKER_MM.top + STICKER_MM.strip; // eslint-disable-line @typescript-eslint/no-unused-vars
 
+/** `code` is the plain activation code. Without it the strip is still drawn, with a masked placeholder (never a fake code). */
 export interface StickerInput { url: string; token: string; code?: string }
+
+export const MASKED_CODE = "•••• •••• •••• ••••";
 
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
 const MONO = '"Consolas", "Courier New", ui-monospace, monospace';
@@ -27,22 +32,25 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, font: (px: number)
   while (ctx.measureText(text).width > maxWidth && px > 4) { px -= 0.5; ctx.font = font(px); }
 }
 
-/** The QRide mark on its dark rounded tile, drawn from the shared logo geometry. */
-export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+/** The QRide mark on a rounded tile, drawn from the shared logo geometry. "light" = white tile for use on dark cards. */
+export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, variant: "dark" | "light" = "dark") {
   const k = size / 192;
+  const pal = variant === "light"
+    ? LOGO.light
+    : { tile: LOGO.dark, frame: LOGO.green, bubble: LOGO.green, lines: LOGO.dark, underline: LOGO.green };
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
-  ctx.fillStyle = LOGO.dark;
+  ctx.fillStyle = pal.tile;
   roundRect(ctx, 0, 0, 192, 192, 44); ctx.fill();
   ctx.translate(96, 96); ctx.scale(LOGO.tileScale, LOGO.tileScale); ctx.translate(-LOGO.glyphCenter[0], -LOGO.glyphCenter[1]);
   ctx.lineCap = "round"; ctx.lineJoin = "miter";
-  ctx.strokeStyle = LOGO.green; ctx.lineWidth = LOGO.bracketWidth;
+  ctx.strokeStyle = pal.frame; ctx.lineWidth = LOGO.bracketWidth;
   for (const d of LOGO.brackets) ctx.stroke(new Path2D(d));
-  ctx.fillStyle = LOGO.green; ctx.fill(new Path2D(LOGO.bubble));
-  ctx.strokeStyle = LOGO.dark; ctx.lineWidth = LOGO.lineWidth;
+  ctx.fillStyle = pal.bubble; ctx.fill(new Path2D(LOGO.bubble));
+  ctx.strokeStyle = pal.lines; ctx.lineWidth = LOGO.lineWidth;
   for (const d of LOGO.lines) ctx.stroke(new Path2D(d));
-  ctx.globalAlpha = LOGO.underlineOpacity; ctx.strokeStyle = LOGO.green; ctx.lineWidth = LOGO.underlineWidth;
+  ctx.globalAlpha = LOGO.underlineOpacity; ctx.strokeStyle = pal.underline; ctx.lineWidth = LOGO.underlineWidth;
   ctx.stroke(new Path2D(LOGO.underline));
   ctx.restore();
 }
@@ -50,9 +58,8 @@ export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number
 /** Draws one sticker to a PNG data URL (browser only). Same image feeds the print sheet and the PDF. */
 export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string {
   const mm = (v: number) => v * pxPerMm;
-  const hasCode = !!input.code;
   const W = Math.round(mm(STICKER_MM.w));
-  const H = Math.round(mm(stickerHeightMm(hasCode)));
+  const H = Math.round(mm(stickerHeightMm()));
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
@@ -65,7 +72,7 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   ctx.fillStyle = "#123C32"; ctx.fillRect(0, 0, W, mm(STICKER_MM.top));
 
   // logo mark (same geometry as the website logo) + name
-  drawLogoMark(ctx, mm(5.5), mm(5), mm(9));
+  drawLogoMark(ctx, mm(5.5), mm(5), mm(9), "light"); // white tile on the dark green card
   ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
   ctx.font = `600 ${mm(5.2)}px ${FONT}`; ctx.fillText("QRide", mm(16.5), mm(9.6));
 
@@ -83,10 +90,11 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   ctx.fillStyle = "#123C32";
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c)) ctx.fillRect(Math.floor(ox + c * mod), Math.floor(oy + r * mod), Math.ceil(mod), Math.ceil(mod));
 
-  ctx.fillStyle = "rgba(184,221,174,.8)"; ctx.font = `500 ${mm(2.5)}px ${MONO}`; ctx.fillText(input.token.replace(/(.{4})(?=.)/g, "$1 "), W / 2, mm(64.2));
+  // serial number: one block, "#" prefix, so it is not mistaken for the activation code
+  ctx.fillStyle = "#B8DDAE"; ctx.font = `700 ${mm(2.9)}px ${MONO}`; ctx.fillText(formatSerial(input.token), W / 2, mm(64.2));
 
-  // --- tear-off strip with activation code
-  if (input.code) {
+  // --- tear-off strip with activation code (always drawn)
+  {
     const top = mm(STICKER_MM.top);
     ctx.fillStyle = "#DDF3E9"; ctx.fillRect(0, top, W, H - top);
     ctx.strokeStyle = "#168B62"; ctx.lineWidth = mm(0.35); ctx.setLineDash([mm(1.4), mm(1)]);
@@ -95,8 +103,10 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
     ctx.fillStyle = "#123C32";
     ctx.font = `700 ${mm(2.3)}px ${FONT}`;
     ctx.fillText("AKTİVASYON KODU", W / 2, mm(71.6));
-    fitText(ctx, input.code, (px) => `700 ${px}px ${MONO}`, mm(4.9), mm(54));
-    ctx.fillText(input.code, W / 2, mm(78.4));
+    const shown = input.code ?? MASKED_CODE;
+    ctx.fillStyle = input.code ? "#123C32" : "rgba(18,60,50,.45)";
+    fitText(ctx, shown, (px) => `700 ${px}px ${MONO}`, mm(4.9), mm(54));
+    ctx.fillText(shown, W / 2, mm(78.4));
     ctx.fillStyle = "#202722";
     const note = "Bu kısmı aktif ettikten sonra koparıp atınız";
     fitText(ctx, note, (px) => `italic 500 ${px}px ${FONT}`, mm(2.6), mm(54));

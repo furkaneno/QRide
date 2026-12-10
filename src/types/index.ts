@@ -20,6 +20,7 @@ export interface QrRecord {
   batchId: string | null;
   pendingTransferHash: string | null;
   codeRevoked?: boolean;
+  claimedWithHash?: string | null;
   createdAt: Timestamp | null;
   activatedAt: Timestamp | null;
   updatedAt: Timestamp | null;

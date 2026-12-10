@@ -25,6 +25,8 @@ export const LOGO = {
   underline: "M71.2 158.6H155.9",
   underlineWidth: 3.44,
   underlineOpacity: 0.7,
+  /** Palette for the mark on a white tile (printed cards): white tile, deep-green frame, brand-green bubble, white text lines. */
+  light: { tile: "#FFFFFF", frame: "#123C32", bubble: "#168B62", lines: "#FFFFFF", underline: "#168B62" },
   /** Scale of the glyph inside the square app-icon tile (leaves breathing room). */
   tileScale: 0.88,
 } as const;

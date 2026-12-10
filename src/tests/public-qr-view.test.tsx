@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PublicQr } from "@/types";
 
@@ -16,13 +16,14 @@ vi.mock("@/lib/navigate", () => ({ openExternal: (u: string) => openExternal(u),
 vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), copyText: (t: string) => copyText(t) }));
 
 import { PublicQrView } from "@/components/qr/public-qr-view";
+import { LangProvider } from "@/hooks/use-lang";
 
 const TOKEN = "A8X92KB7Y3MN";
 const base: PublicQr = { token: TOKEN, status: "active", whatsappUsername: "furkan34", whatsappLink: "https://wa.me/furkan34", displayName: null, vehicleNickname: null, description: null };
 
 const UA = { iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36", desktop: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36" };
 const setUA = (ua: string) => Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
-beforeEach(() => { replace.mockReset(); window.history.replaceState(null, "", "/"); getPublicQr.mockReset(); openExternal.mockReset(); openNewTab.mockReset(); copyText.mockReset(); copyText.mockResolvedValue(true); setUA(UA.iphone); });
+beforeEach(() => { sessionStorage.clear(); localStorage.clear(); replace.mockReset(); window.history.replaceState(null, "", "/"); getPublicQr.mockReset(); openExternal.mockReset(); openNewTab.mockReset(); copyText.mockReset(); copyText.mockResolvedValue(true); setUA(UA.iphone); });
 afterEach(cleanup);
 
 describe("public QR page", () => {
@@ -210,5 +211,81 @@ describe("public QR page", () => {
     render(<PublicQrView token={TOKEN.toLowerCase()} />);
     await screen.findByText("@furkan34");
     expect(getPublicQr).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it("username copy button sits right next to the @username on first open and gives 'Copied' feedback", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    const name = await screen.findByText("@furkan34");
+    const btn = screen.getByRole("button", { name: /copy username/i });
+    expect(name.parentElement!.contains(btn)).toBe(true); // same row as the name
+    await userEvent.setup().click(btn);
+    expect(copyText).toHaveBeenCalledWith("@furkan34");
+    expect(await screen.findByRole("button", { name: /^copied$/i })).toBeTruthy();
+  });
+  it("the action bar (Copy message + Open WhatsApp) is present from first paint, sticky, and Copy message waits for a message", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const bar = screen.getByTestId("action-bar");
+    expect(bar.className).toMatch(/\bsticky\b/); expect(bar.className).toMatch(/bottom-0/);
+    expect(within(bar).getByRole("button", { name: /open whatsapp/i })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: /copy message/i }).hasAttribute("disabled")).toBe(true);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    const copy = within(bar).getByRole("button", { name: /copy message/i });
+    expect(copy.hasAttribute("disabled")).toBe(false);
+    await user.click(copy);
+    expect(copyText).toHaveBeenCalledWith("Your headlights appear to be on.");
+    expect(await within(bar).findByRole("button", { name: /^copied$/i })).toBeTruthy();
+  });
+  it("the bar stays after opening WhatsApp and shows the clipboard result in the bar itself", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    const bar = screen.getByTestId("action-bar");
+    expect(await within(bar).findByText(/message copied to your clipboard/i)).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: /copy message/i })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: /open whatsapp/i })).toBeTruthy();
+  });
+  it("a stale 'copied' notice disappears when the message changes", async () => {
+    getPublicQr.mockResolvedValue(base);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
+    await user.click(screen.getByRole("button", { name: /open whatsapp/i }));
+    await screen.findByText(/message copied to your clipboard/i);
+    await user.click(screen.getByRole("radio", { name: /urgent situation/i }));
+    expect(screen.queryByText(/message copied to your clipboard/i)).toBeNull();
+  });
+  it("the visitor's selection survives a reload / returning from WhatsApp (session only)", async () => {
+    getPublicQr.mockResolvedValue(base);
+    const first = render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /write your own message/i }));
+    await user.type(screen.getByRole("textbox"), "merhaba");
+    first.unmount();
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("merhaba");
+    expect(screen.getByRole("radio", { name: /write your own message/i }).getAttribute("aria-checked")).toBe("true");
+    expect(within(screen.getByTestId("action-bar")).getByRole("button", { name: /copy message/i }).hasAttribute("disabled")).toBe(false);
+  });
+  it("Turkish labels are consistent: Kullanıcı adını kopyala / Mesajı kopyala / WhatsApp'ı Aç / Kopyalandı", async () => {
+    localStorage.setItem("qride-lang", "tr");
+    getPublicQr.mockResolvedValue(base);
+    render(<LangProvider><PublicQrView token={TOKEN} /></LangProvider>);
+    await screen.findByText("@furkan34");
+    expect(await screen.findByRole("button", { name: "Kullanıcı adını kopyala" })).toBeTruthy();
+    const bar = screen.getByTestId("action-bar");
+    expect(within(bar).getByRole("button", { name: "Mesajı kopyala" })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "WhatsApp'ı Aç" })).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Kullanıcı adını kopyala" }));
+    expect(await screen.findByRole("button", { name: "Kopyalandı" })).toBeTruthy();
   });
 });

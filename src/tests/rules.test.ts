@@ -174,3 +174,46 @@ describe.skipIf(!emulator)("firestore.rules: revoke", () => {
     await assertSucceeds(claim("u2", other, "furkan35", TOKEN2));
   });
 });
+
+// Admin delete / notes / reset (NOT EXECUTED here, see header).
+describe.skipIf(!emulator)("firestore.rules: admin delete, notes, reset", () => {
+  it("only admins can delete a QR (+ profile + codes) or touch adminNotes; owners cannot even read notes", async () => {
+    const code = generateActivationCode(); const hash = await seed(code); await claim("owner", code, "furkan34");
+    const owner = F(env.authenticatedContext("owner")), admin = F(env.authenticatedContext("admin1")), anon = F(env.unauthenticatedContext());
+    await assertFails(setDoc(doc(owner, `adminNotes/${TOKEN}`), { note: "x" }));
+    await assertSucceeds(setDoc(doc(admin, `adminNotes/${TOKEN}`), { note: "call back", updatedAt: serverTimestamp(), updatedBy: "admin1" }));
+    await assertFails(getDoc(doc(owner, `adminNotes/${TOKEN}`)));
+    await assertFails(getDoc(doc(anon, `adminNotes/${TOKEN}`)));
+    await assertFails(deleteDoc(doc(owner, `qrCodes/${TOKEN}`)));
+    await assertFails(deleteDoc(doc(owner, `publicQr/${TOKEN}`)));
+    await assertFails(deleteDoc(doc(anon, `publicQr/${TOKEN}`)));
+    const b = writeBatch(admin);
+    b.delete(doc(admin, `qrCodes/${TOKEN}`)); b.delete(doc(admin, `publicQr/${TOKEN}`)); b.delete(doc(admin, `adminNotes/${TOKEN}`)); b.delete(doc(admin, `activationCodes/${hash}`));
+    await assertSucceeds(b.commit());
+    await env.withSecurityRulesDisabled(async (ctx) => { expect((await getDoc(doc(F(ctx), `publicQr/${TOKEN}`))).exists()).toBe(false); });
+  });
+  it("admin can empty an owned QR (owner removed, new code) and a new user can then claim it; the old owner cannot", async () => {
+    const code = generateActivationCode(); await seed(code); await claim("owner", code, "furkan34");
+    const admin = F(env.authenticatedContext("admin1"));
+    const fresh = generateActivationCode(); const fh = await hashCode(fresh);
+    const b = writeBatch(admin);
+    b.set(doc(admin, `activationCodes/${fh}`), { kind: "activation", qrToken: TOKEN, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: "admin1" });
+    b.update(doc(admin, `qrCodes/${TOKEN}`), { ownerId: null, status: "unclaimed", activatedAt: null, pendingTransferHash: null, claimedWithHash: null, activationHash: fh, codeRevoked: false, updatedAt: serverTimestamp() });
+    b.set(doc(admin, `publicQr/${TOKEN}`), { status: "unclaimed", whatsappUsername: null, whatsappLink: null, displayName: null, vehicleNickname: null, description: null, updatedAt: serverTimestamp() });
+    await assertSucceeds(b.commit());
+    await assertFails(updateDoc(doc(F(env.authenticatedContext("owner")), `publicQr/${TOKEN}`), { whatsappUsername: "furkan34", updatedAt: serverTimestamp() }));
+    await assertSucceeds(claim("newbuyer", fresh, "newbuyer1"));
+  });
+  it("admin can reissue a code: the revoked old code can no longer claim, the new one can", async () => {
+    const old = generateActivationCode(); const oh = await seed(old);
+    const admin = F(env.authenticatedContext("admin1"));
+    const fresh = generateActivationCode(); const fh = await hashCode(fresh);
+    const b = writeBatch(admin);
+    b.set(doc(admin, `activationCodes/${oh}`), { revoked: true, revokedAt: serverTimestamp() }, { merge: true });
+    b.set(doc(admin, `activationCodes/${fh}`), { kind: "activation", qrToken: TOKEN, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: "admin1" });
+    b.update(doc(admin, `qrCodes/${TOKEN}`), { activationHash: fh, codeRevoked: false, updatedAt: serverTimestamp() });
+    await assertSucceeds(b.commit());
+    await assertFails(claim("u1", old, "furkan34"));
+    await assertSucceeds(claim("u1", fresh, "furkan34"));
+  });
+});

@@ -47,6 +47,15 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - Columns: `token, activation_code, status, url, batch, created, activated`.
 - **Revoke code** (admin table, unclaimed QRs): flags the code `revoked`; activation then says it was revoked. **Issue new code** creates a replacement. **Republish `firestore.rules`** after updating (revoked flag, admin updates, signed-in `get` of a code you already know).
 
+## 4e. Admin inventory (cards, search, details, deletion)
+
+- **Cards** (PNG / PDF / Print sheet) always have the dashed tear-off strip: "AKTİVASYON KODU", the code as `XXXX XXXX XXXX XXXX`, and "Bu kısmı aktif ettikten sonra koparıp atınız". The logo sits on a white tile on the dark green body; the serial is printed as one block, `#UNYCSBAQPL94`.
+- **Why "Print sheet" / "QR sheet PDF" issue new codes:** activation codes exist in readable form only at the moment they are created (they are stored as hashes). To print a card with a real code for an existing unclaimed QR, the admin confirms and the QR gets a NEW code; the old one is revoked. Only unclaimed QRs can carry a tear-off code; activated ones are skipped. After a run the selection is cleared and the new codes are shown on screen (up to 5) and offered as Excel/CSV.
+- A card for an activated QR (download from *Details / Edit*) shows the strip with a masked `•••• •••• •••• ••••`, never a made-up code.
+- **Search** accepts `#UNYCSBAQPL94`, `UNYCSBAQPL94`, lower case, or part of the serial.
+- **Details / Edit**: linked user (email/UID from `users`), WhatsApp username and link (editable), status (`unclaimed`, `active`, `deactivated`, `suspended`, derived `code_revoked`), dates, private admin note (collection `adminNotes`, admin-only), *Remove user & reset to unclaimed* (erases owner + WhatsApp data, issues a new code) and delete.
+- **Deleting** a QR removes its public profile, admin note and every activation/transfer code. *Delete selected* needs a tick (plus typing `DELETE` if any selected QR already belongs to a customer); *Delete all QR codes* needs both and deletes every QR, not only the 300 on screen. Deleted cards show "QR code not found". This cannot be undone.
+
 ## 4d. One QR, two behaviours (how it is wired)
 
 The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:
@@ -116,6 +125,6 @@ The logo (scan frame + chat bubble) lives in one place, `src/config/logo.ts`, an
 
 ## 9. Status
 
-Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 126 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
+Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 169 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
 
 **Not verified:** Firestore rules were written carefully but not run against the Firebase emulator. Test them (`firebase emulators:start`) before launch, especially activation, transfer and admin flows. The full flow was not run against a live Firebase project. WhatsApp behavior on iPhone and Android is untested (see below).
