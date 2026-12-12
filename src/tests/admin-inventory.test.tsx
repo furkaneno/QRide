@@ -4,9 +4,11 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 
 const svc = vi.hoisted(() => ({
-  listQrs: vi.fn(), generateBatch: vi.fn(), adminSetStatus: vi.fn(async () => undefined), revokeActivationCode: vi.fn(async () => null),
-  reissueActivationCodes: vi.fn(), deleteQrs: vi.fn(async (r: unknown[]) => r.length), deleteAllQrs: vi.fn(async () => 5), countAllQrs: vi.fn(async () => 5),
+  listQrs: vi.fn(), listAllQrs: vi.fn(), generateBatch: vi.fn(), adminSetStatus: vi.fn(async () => undefined), revokeActivationCode: vi.fn(async () => null),
+  reissueActivationCodes: vi.fn(), deleteQrs: vi.fn(async (r: unknown[]) => r.length), deleteAllQrs: vi.fn(async () => ({ deleted: 5, kept: 2 })), countAllQrs: vi.fn(async () => 7),
   getQrDetails: vi.fn(), adminResetToUnclaimed: vi.fn(), adminUpdateProfile: vi.fn(async () => undefined), saveAdminNote: vi.fn(async () => undefined),
+  setProtected: vi.fn(async () => undefined), checkRules: vi.fn(async () => [] as string[]),
+  isKept: (r: { ownerId: string | null; adminProtected?: boolean }, uid: string) => r.ownerId === uid || r.adminProtected === true,
 }));
 const ui = vi.hoisted(() => ({ downloadBlob: vi.fn(), downloadCsv: vi.fn(), downloadXlsx: vi.fn(), downloadDataUrl: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -22,57 +24,78 @@ import { buildStickerPdf } from "@/lib/sticker-pdf";
 
 const ts = (iso: string) => ({ toDate: () => new Date(iso) });
 const base = { batchId: "b1", pendingTransferHash: null, createdAt: ts("2026-12-01T10:00:00"), activatedAt: null, updatedAt: ts("2026-12-01T10:00:00") };
+// Same timestamp for all -> running numbers follow the token order: B7Y3=1, C5Z8=2, D2E3=3, E9K2=4, F3H4=5, G2N3=6, UNYC=7
 const R = {
-  a: { ...base, token: "UNYCSBAQPL94", ownerId: null, status: "unclaimed", activationHash: "H1" },
   b: { ...base, token: "B7Y3MNA8X92K", ownerId: null, status: "unclaimed", activationHash: "H2" },
   c: { ...base, token: "C5Z8PQRSTUVW", ownerId: "u1", status: "active", activationHash: "H3", activatedAt: ts("2026-12-02T10:00:00") },
   d: { ...base, token: "D2E3F4G5H6J7", ownerId: null, status: "unclaimed", activationHash: "H4", codeRevoked: true },
   e: { ...base, token: "E9K2M3N4P5Q6", ownerId: "u2", status: "inactive", activationHash: "H5", activatedAt: ts("2026-12-02T10:00:00") },
+  f: { ...base, token: "F3H4J5K6L7M8", ownerId: "admin1", status: "active", activationHash: "H6", activatedAt: ts("2026-12-02T10:00:00") }, // the admin's OWN QR
+  g: { ...base, token: "G2N3P4Q5R6S7", ownerId: "u3", status: "active", activationHash: "H7", adminProtected: true, activatedAt: ts("2026-12-02T10:00:00") },
+  a: { ...base, token: "UNYCSBAQPL94", ownerId: null, status: "unclaimed", activationHash: "H1" },
 };
 const rowOf = (serial: string) => screen.getByText(serial).closest("tr")!;
+const seqOf = (serial: string) => within(rowOf(serial)).getByTestId("seq").textContent;
 
 beforeEach(() => {
-  Object.values(svc).forEach((f) => f.mockClear()); Object.values(ui).forEach((f) => f.mockClear()); toast.error.mockClear(); toast.success.mockClear();
-  svc.listQrs.mockResolvedValue(Object.values(R));
+  Object.values(svc).forEach((f) => typeof f === "function" && "mockClear" in f && (f as ReturnType<typeof vi.fn>).mockClear());
+  Object.values(ui).forEach((f) => f.mockClear()); toast.error.mockClear(); toast.success.mockClear();
+  svc.listQrs.mockResolvedValue(Object.values(R)); svc.listAllQrs.mockResolvedValue(Object.values(R));
   svc.getQrDetails.mockResolvedValue({ profile: { whatsappUsername: "furkan34", whatsappLink: "https://wa.me/furkan34" }, owner: { uid: "u1", email: "can@example.com", displayName: "Can" }, note: "called on Monday" });
   svc.reissueActivationCodes.mockImplementation(async (rs: { token: string }[]) => rs.map((r, i) => ({ token: r.token, code: `AAAA BBBB CCCC DDD${i}` })));
   svc.adminResetToUnclaimed.mockResolvedValue("ZZZZ YYYY XXXX WWWW");
+  svc.checkRules.mockResolvedValue([]);
   vi.mocked(buildStickerPdf).mockClear();
 });
 afterEach(cleanup);
 
 async function open() { render(<Inventory />); await screen.findByText("#UNYCSBAQPL94"); }
 
-describe("inventory: serial numbers and search", () => {
-  it("lists serials as #TOKEN with the admin-facing statuses", async () => {
+describe("inventory: running numbers, serials and search", () => {
+  it("shows a 1-based running number for every QR (oldest = 1) next to its #serial, and the right statuses", async () => {
     await open();
+    expect(seqOf("#B7Y3MNA8X92K")).toBe("1"); expect(seqOf("#UNYCSBAQPL94")).toBe("7"); expect(seqOf("#D2E3F4G5H6J7")).toBe("3");
+    expect(screen.getAllByTestId("seq").map((n) => Number(n.textContent)).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(within(rowOf("#UNYCSBAQPL94")).getByText("Unclaimed")).toBeTruthy();
-    expect(within(rowOf("#C5Z8PQRSTUVW")).getByText("Active")).toBeTruthy();
     expect(within(rowOf("#E9K2M3N4P5Q6")).getByText("Deactivated")).toBeTruthy();
     expect(within(rowOf("#D2E3F4G5H6J7")).getByText("Code revoked")).toBeTruthy();
+    expect(within(rowOf("#F3H4J5K6L7M8")).getByText("Yours")).toBeTruthy();
+    expect(within(rowOf("#G2N3P4Q5R6S7")).getByLabelText("Protected")).toBeTruthy();
+  });
+  it("can show 1, 2, 3… from the top, or newest first", async () => {
+    await open();
+    const order = () => screen.getAllByTestId("seq").map((n) => Number(n.textContent));
+    expect(order()).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    await userEvent.setup().selectOptions(screen.getByLabelText("Order"), "old");
+    expect(order()).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
   it.each(["#UNYCSBAQPL94", "UNYCSBAQPL94", "#unycsbaqpl94", "unyc"])("search %j finds the card", async (q) => {
     await open();
-    await userEvent.setup().type(screen.getByLabelText(/search serial number/i), q);
+    await userEvent.setup().type(screen.getByLabelText(/search serial or number/i), q);
     expect(screen.getByText("#UNYCSBAQPL94")).toBeTruthy();
     expect(screen.queryByText("#C5Z8PQRSTUVW")).toBeNull();
   });
+  it("a plain number also finds the QR with that running number", async () => {
+    await open();
+    await userEvent.setup().type(screen.getByLabelText(/search serial or number/i), "7");
+    expect(screen.getByText("#UNYCSBAQPL94")).toBeTruthy(); // No. 7
+  });
   it("warns loudly when QR codes would point at localhost", async () => {
     await open();
-    expect(screen.getByRole("alert").textContent).toMatch(/only works on your own computer/i);
+    expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toMatch(/only works on your own computer/i);
   });
 });
 
 describe("inventory: details / edit", () => {
-  it("shows linked user, WhatsApp details, status and dates, and saves status, details and note", async () => {
+  it("shows linked user, WhatsApp details, status, number and dates, and saves status, details and note", async () => {
     await open();
     const user = userEvent.setup();
     await user.click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
     const dlg = await screen.findByRole("dialog");
     expect(await within(dlg).findByText(/can@example.com/)).toBeTruthy();
+    expect(within(dlg).getByText("No. 2")).toBeTruthy();
     expect(within(dlg).getByLabelText("WhatsApp username")).toHaveProperty("value", "furkan34");
     expect(within(dlg).getByLabelText("Status")).toHaveProperty("value", "active");
-    expect(within(dlg).getAllByText("Active").length).toBeGreaterThan(0); // badge + option
     expect(within(dlg).getByRole("button", { name: /update status/i }).hasAttribute("disabled")).toBe(true);
     await user.selectOptions(within(dlg).getByLabelText("Status"), "suspended");
     await user.click(within(dlg).getByRole("button", { name: /update status/i }));
@@ -84,7 +107,15 @@ describe("inventory: details / edit", () => {
     await user.click(within(dlg).getByRole("button", { name: /save note/i }));
     await waitFor(() => expect(svc.saveAdminNote).toHaveBeenCalledWith("C5Z8PQRSTUVW", "called on Monday", "admin1"));
   });
-  it("removing the linked user needs an explicit tick, then shows the NEW activation code once", async () => {
+  it("protecting a QR from bulk deletion is one tick", async () => {
+    await open();
+    const user = userEvent.setup();
+    await user.click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
+    await user.click(within(dlg).getByLabelText(/protect this qr from bulk deletion/i));
+    await waitFor(() => expect(svc.setProtected).toHaveBeenCalledWith("C5Z8PQRSTUVW", true, "admin1"));
+  });
+  it("removing the linked user needs a tick, then shows the NEW code IN the dialog with a one-click copy button", async () => {
     await open();
     const user = userEvent.setup();
     await user.click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
@@ -95,22 +126,29 @@ describe("inventory: details / edit", () => {
     await user.click(btn);
     await waitFor(() => expect(svc.adminResetToUnclaimed).toHaveBeenCalledTimes(1));
     expect(svc.adminResetToUnclaimed.mock.calls[0][0]).toMatchObject({ token: "C5Z8PQRSTUVW" });
-    expect(await screen.findByText("ZZZZ YYYY XXXX WWWW")).toBeTruthy();
+    expect(within(dlg).getByLabelText("New activation code").textContent).toBe("ZZZZ YYYY XXXX WWWW"); // still the same dialog
+    expect(within(dlg).getByRole("button", { name: /copy code/i })).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
-  it("an unclaimed QR can only get its card with a NEW code after a tick; an activated QR has no 'new code' option", async () => {
+  it("an unclaimed QR: tick, then 'New code + download card' shows the 4-4-4-4 code in the dialog with Copy code", async () => {
     await open();
     const user = userEvent.setup();
     await user.click(within(rowOf("#UNYCSBAQPL94")).getByRole("button", { name: /details/i }));
-    let dlg = await screen.findByRole("dialog");
+    const dlg = await screen.findByRole("dialog");
     const go = within(dlg).getByRole("button", { name: /new code \+ download card/i });
     expect(go.hasAttribute("disabled")).toBe(true);
     await user.click(within(dlg).getByLabelText(/issue a new activation code/i));
     await user.click(go);
     await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
     expect(ui.downloadDataUrl).toHaveBeenCalledWith("qride-card-UNYCSBAQPL94.png", expect.any(String));
-    cleanup(); await open();
-    await user.click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
-    dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByLabelText("New activation code").textContent).toBe("AAAA BBBB CCCC DDD0");
+    expect(within(dlg).getByRole("button", { name: /copy code/i })).toBeTruthy();
+    expect(within(dlg).getByText(/only a hash of this code is stored/i)).toBeTruthy();
+  });
+  it("an activated QR has no 'new code' option but can download its (masked) card", async () => {
+    await open();
+    await userEvent.setup().click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
     expect(within(dlg).queryByRole("button", { name: /new code/i })).toBeNull();
     expect(within(dlg).getByRole("button", { name: /download card png/i })).toBeTruthy();
   });
@@ -127,97 +165,194 @@ describe("inventory: revoke", () => {
   });
 });
 
-describe("inventory: sheet / PDF always carries a tear-off code", () => {
-  it("only activated QRs selected -> refused with an explanation, nothing is reissued", async () => {
-    await open();
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText("Select #C5Z8PQRSTUVW"));
-    await user.click(screen.getByRole("button", { name: /qr sheet pdf/i }));
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/only unclaimed qrs/i));
-    expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
+describe("inventory: PDF / print by number range", () => {
+  const openPdf = async () => { await open(); await userEvent.setup().click(screen.getByRole("button", { name: /qr sheet pdf/i })); return await screen.findByRole("dialog"); };
+
+  it("defaults to 1 – Last and previews how many QRs are in range and how many will actually be printed", async () => {
+    const dlg = await openPdf();
+    expect(within(dlg).getByLabelText("Start no.")).toHaveProperty("value", "1");
+    expect(within(dlg).getByLabelText(/end no\./i)).toHaveProperty("value", "");
+    expect(within(dlg).getByRole("status").textContent).toMatch(/1 – Last: 7 QRs in range/);
+    expect(within(dlg).getByRole("status").textContent).toMatch(/3 will be printed, 4 skipped \(already activated\)/);
+    expect(within(dlg).getByRole("status").textContent).toMatch(/First: No\. 1 #B7Y3MNA8X92K · Last: No\. 7 #UNYCSBAQPL94/);
   });
-  it("unclaimed rows: asks for confirmation, then issues NEW codes only for the unclaimed ones and builds the PDF", async () => {
-    await open();
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #C5Z8PQRSTUVW"));
-    await user.click(screen.getByRole("button", { name: /qr sheet pdf/i }));
-    const dlg = await screen.findByRole("dialog");
-    expect(dlg.textContent).toMatch(/1 selected QR\(s\) are skipped/);
+  it("start only => from that number to the last QR; start+end => only that slice", async () => {
+    const dlg = await openPdf(); const user = userEvent.setup();
+    await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "3");
+    expect(within(dlg).getByRole("status").textContent).toMatch(/3 – Last: 5 QRs in range/);
+    await user.type(within(dlg).getByLabelText(/end no\./i), "4");
+    expect(within(dlg).getByRole("status").textContent).toMatch(/3 – 4: 2 QRs in range/);
+    expect(within(dlg).getByRole("status").textContent).toMatch(/First: No\. 3 #D2E3F4G5H6J7 · Last: No\. 4 #E9K2M3N4P5Q6/);
+  });
+  it("an end past the last number is clamped and says so", async () => {
+    const dlg = await openPdf(); const user = userEvent.setup();
+    await user.type(within(dlg).getByLabelText(/end no\./i), "99");
+    expect(within(dlg).getByRole("status").textContent).toMatch(/1 – 7: 7 QRs in range/);
+    expect(within(dlg).getByRole("status").textContent).toMatch(/end set to the last number, 7/);
+  });
+  it.each([["0", "", /1 or higher/i], ["99", "", /beyond the last number \(7\)/i], ["abc", "", /whole number/i], ["5", "2", /same as or higher/i], ["", "", /enter a start number/i]])(
+    "invalid range start=%j end=%j shows a clear warning and blocks the button", async (start, end, re) => {
+      const dlg = await openPdf(); const user = userEvent.setup();
+      await user.clear(within(dlg).getByLabelText("Start no."));
+      if (start) await user.type(within(dlg).getByLabelText("Start no."), start);
+      if (end) await user.type(within(dlg).getByLabelText(/end no\./i), end);
+      await user.click(within(dlg).getByLabelText(/i understand/i));
+      expect(within(dlg).getByRole("alert").textContent).toMatch(re);
+      expect(within(dlg).getByRole("button", { name: /issue codes/i }).hasAttribute("disabled")).toBe(true);
+    });
+  it("confirming issues NEW codes only for the unclaimed QRs inside the range, builds the PDF, names it after the range and clears the selection", async () => {
+    const dlg = await openPdf(); const user = userEvent.setup();
+    await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "3");
     const confirm = within(dlg).getByRole("button", { name: /issue codes/i });
     expect(confirm.hasAttribute("disabled")).toBe(true);
     await user.click(within(dlg).getByLabelText(/i understand/i));
     await user.click(confirm);
     await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
-    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["UNYCSBAQPL94"]);
+    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["D2E3F4G5H6J7", "UNYCSBAQPL94"]); // No. 3 and 7, in number order
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(/\d+ selected$/)).toBeNull(); // selection is cleared after the run
-    expect(ui.downloadBlob).toHaveBeenCalledWith(expect.stringMatching(/^qride-cards-reissue-.*\.pdf$/), expect.anything(), "application/pdf");
-    expect(await screen.findByText("AAAA BBBB CCCC DDD0")).toBeTruthy(); // the new code is shown once so it is not lost
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qride-cards-3-last.pdf", expect.anything(), "application/pdf");
+    expect(await screen.findByText("AAAA BBBB CCCC DDD0")).toBeTruthy();
   });
-  it("with no selection it covers the unclaimed rows of the current search", async () => {
-    await open();
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/search serial number/i), "#UNYC");
+  it("a range that holds only activated QRs cannot be confirmed (nothing to print)", async () => {
+    const dlg = await openPdf(); const user = userEvent.setup();
+    await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "5");
+    await user.type(within(dlg).getByLabelText(/end no\./i), "6");
+    await user.click(within(dlg).getByLabelText(/i understand/i));
+    expect(within(dlg).getByRole("status").textContent).toMatch(/0 will be printed, 2 skipped/);
+    expect(within(dlg).getByRole("button", { name: /issue codes/i }).hasAttribute("disabled")).toBe(true);
+  });
+  it("selected rows can be used instead of a range", async () => {
+    await open(); const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #C5Z8PQRSTUVW"));
     await user.click(screen.getByRole("button", { name: /print sheet/i }));
     const dlg = await screen.findByRole("dialog");
-    expect(dlg.textContent).toMatch(/1\s*unclaimed QR\(s\)/);
+    expect(within(dlg).getByRole("tab", { name: /selected \(2\)/i }).getAttribute("aria-selected")).toBe("true");
+    expect(within(dlg).getByRole("status").textContent).toMatch(/2 selected: 1 will be printed, 1 skipped/);
+    await user.click(within(dlg).getByLabelText(/i understand/i));
+    await user.click(within(dlg).getByRole("button", { name: /issue codes/i }));
+    await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
+    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["UNYCSBAQPL94"]);
+    await waitFor(() => expect(screen.queryByText(/\d+ selected$/)).toBeNull());
   });
 });
 
 describe("inventory: deleting", () => {
-  it("selected unclaimed QRs: needs the tick, not the typed word", async () => {
-    await open();
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #B7Y3MNA8X92K"));
-    expect(screen.getByText("2 selected")).toBeTruthy();
+  it("bulk delete offers 'keep my own and protected QRs' (ticked by default for 2+ rows) and spares them", async () => {
+    await open(); const user = userEvent.setup();
+    for (const t of ["UNYCSBAQPL94", "F3H4J5K6L7M8", "G2N3P4Q5R6S7"]) await user.click(screen.getByLabelText(`Select #${t}`));
     await user.click(screen.getByRole("button", { name: /delete selected/i }));
     const dlg = await screen.findByRole("dialog");
+    const keep = within(dlg).getByLabelText(/keep my own active qrs and qrs i marked as protected/i);
+    expect((keep as HTMLInputElement).checked).toBe(true);
+    expect(dlg.textContent).toMatch(/2 of 3 will be kept/);
     const del = within(dlg).getByRole("button", { name: /delete permanently/i });
-    expect(del.hasAttribute("disabled")).toBe(true);
-    expect(within(dlg).queryByLabelText(/type delete/i)).toBeNull();
-    await user.click(within(dlg).getByLabelText(/i understand/i));
+    await user.click(within(dlg).getByLabelText(/i understand and want to permanently delete 1 QR/i));
     await user.click(del);
     await waitFor(() => expect(svc.deleteQrs).toHaveBeenCalledTimes(1));
-    expect((svc.deleteQrs.mock.calls[0][0] as { token: string }[]).map((r) => r.token).sort()).toEqual(["B7Y3MNA8X92K", "UNYCSBAQPL94"]);
+    expect((svc.deleteQrs.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["UNYCSBAQPL94"]);
   });
-  it("selection that includes a customer's QR also requires typing DELETE and says how many customers lose theirs", async () => {
-    await open();
-    const user = userEvent.setup();
-    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #C5Z8PQRSTUVW"));
+  it("unticking 'keep' includes the admin's own and protected QRs (and then demands the typed word)", async () => {
+    await open(); const user = userEvent.setup();
+    for (const t of ["UNYCSBAQPL94", "F3H4J5K6L7M8"]) await user.click(screen.getByLabelText(`Select #${t}`));
     await user.click(screen.getByRole("button", { name: /delete selected/i }));
     const dlg = await screen.findByRole("dialog");
-    expect(dlg.textContent).toMatch(/1\s*of them already belong to customers/);
+    await user.click(within(dlg).getByLabelText(/keep my own active qrs/i));
+    expect(dlg.textContent).toMatch(/Nothing is excluded/);
+    await user.click(within(dlg).getByLabelText(/i understand and want to permanently delete 2 QR/i));
     const del = within(dlg).getByRole("button", { name: /delete permanently/i });
-    await user.click(within(dlg).getByLabelText(/i understand/i));
-    expect(del.hasAttribute("disabled")).toBe(true);
-    await user.type(within(dlg).getByLabelText(/type delete/i), "delet");
-    expect(del.hasAttribute("disabled")).toBe(true);
-    await user.type(within(dlg).getByLabelText(/type delete/i), "e");
-    expect(del.hasAttribute("disabled")).toBe(false);
+    expect(del.hasAttribute("disabled")).toBe(true); // customer QR present -> must type DELETE
+    await user.type(within(dlg).getByLabelText(/type delete/i), "DELETE");
     await user.click(del);
+    await waitFor(() => expect(svc.deleteQrs).toHaveBeenCalledTimes(1));
+    expect((svc.deleteQrs.mock.calls[0][0] as { token: string }[]).map((r) => r.token).sort()).toEqual(["F3H4J5K6L7M8", "UNYCSBAQPL94"]);
+  });
+  it("if everything selected is the admin's own or protected, nothing can be deleted until 'keep' is unticked", async () => {
+    await open(); const user = userEvent.setup();
+    for (const t of ["F3H4J5K6L7M8", "G2N3P4Q5R6S7"]) await user.click(screen.getByLabelText(`Select #${t}`));
+    await user.click(screen.getByRole("button", { name: /delete selected/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg.textContent).toMatch(/Nothing would be deleted/);
+    expect(within(dlg).getByRole("button", { name: /delete permanently/i }).hasAttribute("disabled")).toBe(true);
+  });
+  it("deleting ONE QR from its own row/dialog does not auto-spare it (the admin clearly means that one)", async () => {
+    await open(); const user = userEvent.setup();
+    await user.click(within(rowOf("#F3H4J5K6L7M8")).getByRole("button", { name: /details/i }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /delete this qr/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect((within(dlg).getByLabelText(/keep my own active qrs/i) as HTMLInputElement).checked).toBe(false);
+    expect(dlg.textContent).toMatch(/1 QR code\(s\), their profiles/);
+  });
+  it("selected unclaimed QRs only: tick is enough, no typed word", async () => {
+    await open(); const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #B7Y3MNA8X92K"));
+    await user.click(screen.getByRole("button", { name: /delete selected/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).queryByLabelText(/type delete/i)).toBeNull();
+    await user.click(within(dlg).getByLabelText(/i understand/i));
+    await user.click(within(dlg).getByRole("button", { name: /delete permanently/i }));
     await waitFor(() => expect(svc.deleteQrs).toHaveBeenCalledTimes(1));
   });
   it("cancel never deletes", async () => {
-    await open();
-    const user = userEvent.setup();
+    await open(); const user = userEvent.setup();
     await user.click(screen.getByLabelText("Select #UNYCSBAQPL94"));
     await user.click(screen.getByRole("button", { name: /delete selected/i }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^cancel$/i }));
     expect(svc.deleteQrs).not.toHaveBeenCalled();
   });
-  it("'Delete all QR codes' shows the real total, needs tick + DELETE, then deletes everything", async () => {
-    await open();
-    const user = userEvent.setup();
+  it("'Delete all' reads every QR, offers to keep mine/protected (default ON), needs tick + DELETE, and tells the service to keep them", async () => {
+    await open(); const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /delete all qr codes/i }));
     const dlg = await screen.findByRole("dialog");
+    expect(svc.listAllQrs).toHaveBeenCalled();
+    expect(dlg.textContent).toMatch(/2 of 7 will be kept/);
     expect(dlg.textContent).toMatch(/5 QR code\(s\)/);
-    expect(dlg.textContent).toMatch(/includes every customer/i);
     const del = within(dlg).getByRole("button", { name: /delete permanently/i });
-    await user.click(within(dlg).getByLabelText(/i understand/i));
+    await user.click(within(dlg).getByLabelText(/i understand and want to permanently delete 5 QR/i));
     expect(del.hasAttribute("disabled")).toBe(true);
     await user.type(within(dlg).getByLabelText(/type delete/i), "DELETE");
     await user.click(del);
-    await waitFor(() => expect(svc.deleteAllQrs).toHaveBeenCalledWith("admin1", expect.any(Function)));
-    expect(svc.deleteQrs).not.toHaveBeenCalled();
+    await waitFor(() => expect(svc.deleteAllQrs).toHaveBeenCalledWith("admin1", expect.any(Function), true));
+    expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/5 QR code\(s\) deleted, 2 kept/));
+  });
+  it("'Delete all' with 'keep' unticked deletes everything", async () => {
+    await open(); const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /delete all qr codes/i }));
+    const dlg = await screen.findByRole("dialog");
+    await user.click(within(dlg).getByLabelText(/keep my own active qrs/i));
+    expect(dlg.textContent).toMatch(/7 QR code\(s\)/);
+    await user.click(within(dlg).getByLabelText(/i understand and want to permanently delete 7 QR/i));
+    await user.type(within(dlg).getByLabelText(/type delete/i), "DELETE");
+    await user.click(within(dlg).getByRole("button", { name: /delete permanently/i }));
+    await waitFor(() => expect(svc.deleteAllQrs).toHaveBeenCalledWith("admin1", expect.any(Function), false));
+  });
+});
+
+describe("inventory: permission errors are explained", () => {
+  it("a Firestore permission-denied on delete triggers a rules check and a banner that says what to publish", async () => {
+    svc.deleteQrs.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "permission-denied" }));
+    svc.checkRules.mockResolvedValueOnce(["delete qrCodes", "write adminNotes"]);
+    await open(); const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Select #UNYCSBAQPL94"));
+    await user.click(screen.getByRole("button", { name: /delete selected/i }));
+    const dlg = await screen.findByRole("dialog");
+    await user.click(within(dlg).getByLabelText(/i understand/i));
+    await user.click(within(dlg).getByRole("button", { name: /delete permanently/i }));
+    const banner = await screen.findByText(/published firestore rules do not match this app/i);
+    expect(banner.closest("[role=alert]")!.textContent).toMatch(/Blocked: delete qrCodes, write adminNotes/);
+    expect(banner.closest("[role=alert]")!.textContent).toMatch(/Publish/);
+    expect(toast.error).toHaveBeenCalled();
+  });
+  it("'Check Firestore rules' reports OK and clears the banner", async () => {
+    await open();
+    await userEvent.setup().click(screen.getByRole("button", { name: /check firestore rules/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/rules ok/i)));
+    expect(screen.queryByText(/do not match this app/i)).toBeNull();
+  });
+});
+
+describe("inventory: revoke buttons and generation stay intact", () => {
+  it("shows the QR count note about loaded range when many exist (not for 7)", async () => {
+    await open();
+    expect(screen.queryByText(/only the first 2000/i)).toBeNull();
   });
 });

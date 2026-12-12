@@ -1,15 +1,17 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileDown, Printer, Search, Trash2 } from "lucide-react";
+import { Download, FileDown, Printer, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { QrDetailDialog, type Fresh } from "@/components/admin/qr-detail-dialog";
+import { CopyButton } from "@/components/qr/copy-button";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Skeleton } from "@/components/ui";
 import { useAuth } from "@/hooks/use-auth";
-import { adminSetStatus, countAllQrs, deleteAllQrs, deleteQrs, generateBatch, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
+import { adminSetStatus, checkRules, deleteAllQrs, deleteQrs, generateBatch, isKept, listAllQrs, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
 import { generatedRows, inventoryRows } from "@/lib/export";
 import { friendlyError } from "@/lib/firestore";
-import { displayStatus, formatSerial, matchesSerial } from "@/lib/serial";
+import { parseRange, rangeLabel, withSequence } from "@/lib/sequence";
+import { displayStatus, formatSerial, matchesQuery } from "@/lib/serial";
 import { buildStickerPdf } from "@/lib/sticker-pdf";
 import { renderStickers, stickerHeightMm, type StickerInput } from "@/lib/sticker";
 import { buildXlsx } from "@/lib/xlsx";
@@ -17,12 +19,13 @@ import { downloadBlob, downloadCsv, downloadXlsx, qrUrl, siteBase, siteUrlProble
 import type { QrRecord } from "@/types";
 
 const PER_PAGE = 9;
+const MAX_LOADED = 2000;
 const DELETE_WORD = "DELETE";
 const LABEL = { unclaimed: "Unclaimed", active: "Active", deactivated: "Deactivated", suspended: "Suspended", code_revoked: "Code revoked" } as const;
 const TONE = { unclaimed: "unclaimed", active: "active", deactivated: "inactive", suspended: "suspended", code_revoked: "suspended" } as const;
 
-type DeleteScope = { kind: "selected"; records: QrRecord[] } | { kind: "all"; total: number };
-type ReissueAsk = { mode: "pdf" | "print"; targets: QrRecord[]; skipped: number };
+type DeleteScope = { kind: "selected"; records: QrRecord[] } | { kind: "all"; all: QrRecord[] };
+type SheetAsk = { mode: "pdf" | "print" };
 
 function BaseUrlNotice() {
   const base = siteBase();
@@ -49,29 +52,52 @@ export default function Inventory() {
   const { user } = useAuth();
   const [rows, setRows] = useState<QrRecord[] | null>(null);
   const [q, setQ] = useState("");
+  const [newestFirst, setNewestFirst] = useState(true);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<Fresh | null>(null);
   const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
   const [sheet, setSheet] = useState<string[] | null>(null);
   const [detailToken, setDetailToken] = useState<string | null>(null);
-  const [reissue, setReissue] = useState<ReissueAsk | null>(null);
+  const [sheetAsk, setSheetAsk] = useState<SheetAsk | null>(null);
+  const [scope, setScope] = useState<"range" | "selected">("range");
+  const [from, setFrom] = useState("1");
+  const [to, setTo] = useState("");
   const [del, setDel] = useState<DeleteScope | null>(null);
+  const [keepMine, setKeepMine] = useState(true);
   const [ack, setAck] = useState(false);
   const [word, setWord] = useState("");
+  const [rulesProblem, setRulesProblem] = useState<string[] | null>(null);
 
-  const load = useCallback(async () => { try { setRows(await listQrs()); } catch (e) { toast.error(friendlyError(e)); setRows([]); } }, []);
-  useEffect(() => { void load(); }, [load]);
-  const shown = useMemo(() => (rows ?? []).filter((r) => matchesSerial(r.token, q)), [rows, q]);
   const uid = user!.uid;
+
+  /** Permission errors are explained, not just shown: they almost always mean the published rules are out of date. */
+  const fail = useCallback(async (e: unknown) => {
+    if ((e as { code?: string }).code === "permission-denied") {
+      toast.error("Firestore refused this action. Checking your published rules…");
+      try { setRulesProblem(await checkRules()); } catch { setRulesProblem([]); }
+    } else toast.error(friendlyError(e));
+  }, []);
+
+  const load = useCallback(async () => { try { setRows(await listQrs(MAX_LOADED)); } catch (e) { await fail(e); setRows([]); } }, [fail]);
+  useEffect(() => { void load(); }, [load]);
+
+  const ordered = useMemo(() => withSequence(rows ?? []), [rows]);
+  const noOf = useMemo(() => new Map(ordered.map((x) => [x.r.token, x.no])), [ordered]);
+  const shown = useMemo(() => {
+    const list = ordered.filter((x) => matchesQuery(x.r.token, x.no, q));
+    return newestFirst ? [...list].reverse() : list;
+  }, [ordered, q, newestFirst]);
   const detail = rows?.find((r) => r.token === detailToken) ?? null;
-  const allShownSelected = shown.length > 0 && shown.every((r) => sel.has(r.token));
+  const allShownSelected = shown.length > 0 && shown.every((x) => sel.has(x.r.token));
+  const working = progress !== null || busy;
+  const toggle = (t: string) => setSel((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n; });
 
   async function generate(n: number) {
     setBusy(true);
-    try { setFresh({ ...(await generateBatch(n, uid)), createdAt: new Date() }); await load(); } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
+    try { setFresh({ ...(await generateBatch(n, uid)), createdAt: new Date() }); await load(); } catch (e) { await fail(e); } finally { setBusy(false); }
   }
-  async function act(fn: () => Promise<unknown>, ok: string) { try { await fn(); toast.success(ok); await load(); } catch (e) { toast.error(friendlyError(e)); } }
+  async function act(fn: () => Promise<unknown>, ok: string) { try { await fn(); toast.success(ok); await load(); } catch (e) { await fail(e); } }
 
   async function images(inputs: StickerInput[], label: string) {
     setProgress({ label, done: 0, total: inputs.length });
@@ -89,95 +115,134 @@ export default function Inventory() {
   }
   const withCodes = (f: Fresh): StickerInput[] => f.items.map((i) => ({ url: qrUrl(i.token), token: i.token, code: i.code }));
 
-  // ---- sheets/PDF of existing QRs: codes are stored only as hashes, so unclaimed QRs get NEW codes (after confirmation)
-  function askReissue(mode: "pdf" | "print") {
-    const pool = sel.size ? (rows ?? []).filter((r) => sel.has(r.token)) : shown;
-    const targets = pool.filter((r) => r.status === "unclaimed");
-    if (!targets.length) return toast.error("No unclaimed QRs in this selection. Only unclaimed QRs can be printed with a tear-off activation code.");
+  // ---- PDF / print of a number range (or the selected rows). Codes are stored only as hashes, so unclaimed QRs get NEW codes.
+  function openSheet(mode: "pdf" | "print") {
     setAck(false);
-    setReissue({ mode, targets, skipped: pool.length - targets.length });
+    setScope(sel.size > 0 ? "selected" : "range");
+    setSheetAsk({ mode });
   }
-  async function confirmReissue() {
-    if (!reissue) return;
+  const range = parseRange(from, to, ordered.length);
+  const sheetPool = useMemo(() => {
+    if (!sheetAsk) return [] as QrRecord[];
+    if (scope === "selected") return ordered.filter((x) => sel.has(x.r.token)).map((x) => x.r);
+    return range.ok ? ordered.slice(range.from - 1, range.to).map((x) => x.r) : [];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetAsk, scope, ordered, sel, from, to]);
+  const sheetTargets = sheetPool.filter((r) => r.status === "unclaimed");
+  const sheetSkipped = sheetPool.length - sheetTargets.length;
+  const sheetValid = scope === "selected" ? sel.size > 0 : range.ok;
+  const sheetLabel = scope === "selected" ? "selected" : range.ok ? (range.toLast ? `${range.from}-last` : `${range.from}-${range.to}`) : "range";
+
+  async function confirmSheet() {
+    if (!sheetAsk) return;
     setBusy(true);
     try {
-      const items = await reissueActivationCodes(reissue.targets, uid);
+      const items = await reissueActivationCodes(sheetTargets, uid);
       const f: Fresh = { batchId: `reissue-${Date.now().toString(36)}`, items, createdAt: new Date() };
-      const mode = reissue.mode;
-      setReissue(null); setSel(new Set()); setFresh(f); await load(); // never leave rows selected after a print/PDF run: a later "Delete selected" must not include them
-      if (mode === "pdf") await pdf(withCodes(f), `qride-cards-${f.batchId}.pdf`); else await print(withCodes(f));
-    } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
+      const mode = sheetAsk.mode;
+      setSheetAsk(null); setSel(new Set()); setFresh(f); await load(); // never leave rows selected after a run: a later "Delete selected" must not include them
+      if (mode === "pdf") await pdf(withCodes(f), `qride-cards-${sheetLabel}.pdf`); else await print(withCodes(f));
+    } catch (e) { await fail(e); } finally { setBusy(false); }
   }
 
   // ---- deletion
-  function openDelete(scope: DeleteScope) { setAck(false); setWord(""); setDel(scope); }
+  function openDelete(s: DeleteScope, keepDefault: boolean) { setAck(false); setWord(""); setKeepMine(keepDefault); setDel(s); }
   async function openDeleteAll() {
-    try { openDelete({ kind: "all", total: await countAllQrs() }); } catch (e) { toast.error(friendlyError(e)); }
+    try { openDelete({ kind: "all", all: await listAllQrs() }, true); } catch (e) { await fail(e); }
   }
-  const delCount = del ? (del.kind === "all" ? del.total : del.records.length) : 0;
-  const delCustomers = del && del.kind === "selected" ? del.records.filter((r) => r.status !== "unclaimed").length : 0;
-  const needWord = del ? del.kind === "all" || delCustomers > 0 : false;
-  const canDelete = !!del && ack && (!needWord || word.trim().toUpperCase() === DELETE_WORD);
+  const delCandidates = del ? (del.kind === "all" ? del.all : del.records) : [];
+  const keptList = keepMine ? delCandidates.filter((r) => isKept(r, uid)) : [];
+  const delTargets = delCandidates.filter((r) => !keptList.includes(r));
+  const delCustomers = delTargets.filter((r) => r.status !== "unclaimed").length;
+  const needWord = !!del && (del.kind === "all" || delCustomers > 0);
+  const canDelete = !!del && ack && delTargets.length > 0 && (!needWord || word.trim().toUpperCase() === DELETE_WORD);
   async function confirmDelete() {
     if (!del) return;
     setBusy(true);
-    const total = delCount;
+    const total = delTargets.length;
     try {
       const onProgress = (done: number) => setProgress({ label: "Deleting QR codes", done, total });
       setProgress({ label: "Deleting QR codes", done: 0, total });
-      const n = del.kind === "all" ? await deleteAllQrs(uid, onProgress) : await deleteQrs(del.records, uid, onProgress);
+      let deleted: number; let kept = keptList.length;
+      if (del.kind === "all") { const r = await deleteAllQrs(uid, onProgress, keepMine); deleted = r.deleted; kept = r.kept; }
+      else deleted = await deleteQrs(delTargets, uid, onProgress);
       setSel(new Set()); setDel(null); setDetailToken(null);
-      toast.success(`${n} QR code(s) deleted`); await load();
-    } catch (e) { toast.error(friendlyError(e)); } finally { setProgress(null); setBusy(false); }
+      toast.success(`${deleted} QR code(s) deleted${kept ? `, ${kept} kept` : ""}`); await load();
+    } catch (e) { await fail(e); } finally { setProgress(null); setBusy(false); }
   }
 
-  const working = progress !== null || busy;
-  const toggle = (t: string) => setSel((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n; });
+  async function runRulesCheck() {
+    setBusy(true);
+    try {
+      const bad = await checkRules();
+      setRulesProblem(bad.length ? bad : null);
+      if (bad.length) toast.error("Some actions are blocked by the published rules."); else toast.success("Firestore rules OK: delete and notes are allowed.");
+    } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
+  }
 
   return (
     <>
       <div className="no-print space-y-6">
         <div><h1 className="text-2xl font-semibold tracking-tight text-forest">QR inventory</h1><p className="text-sm text-muted">Generate cards, then download the PDF and activation-code file immediately. Codes are stored only as hashes and can&apos;t be shown again.</p></div>
         <BaseUrlNotice />
+        {rulesProblem && (
+          <div role="alert" className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            <p className="font-semibold">Your published Firestore rules do not match this app.</p>
+            {rulesProblem.length > 0 && <p>Blocked: {rulesProblem.join(", ")}.</p>}
+            <p>Open Firebase console &gt; Firestore Database &gt; Rules, paste the full contents of <code>firestore.rules</code> from this release, press <strong>Publish</strong>, wait a minute, then check again. If nothing is blocked, make sure a document <code>admins/&lt;your UID&gt;</code> exists. Details: <code>docs/DEPLOY_NOTES.md</code>.</p>
+            <Button size="sm" variant="secondary" loading={busy} onClick={runRulesCheck}>Check again</Button>
+          </div>
+        )}
         <Card className="space-y-3">
           <h2 className="font-semibold text-forest">Generate new QR codes</h2>
           <div className="flex flex-wrap gap-2">{[1, 10, 50, 100].map((n) => <Button key={n} variant="secondary" loading={busy} disabled={working} onClick={() => generate(n)}>{n === 1 ? "1 QR" : `${n} QRs`}</Button>)}</div>
         </Card>
         {progress && <div className="rounded-xl bg-mint p-3 text-sm text-forest" role="status">{progress.label}… {progress.done}/{progress.total}</div>}
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="w-full max-w-xs"><Input label="Search serial number" value={q} onChange={(e) => setQ(e.target.value)} placeholder="#UNYCSBAQPL94" autoCapitalize="characters" spellCheck={false} autoComplete="off" /></div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-full max-w-xs"><Input label="Search serial or number" value={q} onChange={(e) => setQ(e.target.value)} placeholder="#UNYCSBAQPL94 or 51" autoCapitalize="characters" spellCheck={false} autoComplete="off" /></div>
+            <label className="text-sm"><span className="mb-1.5 block font-medium">Order</span>
+              <select aria-label="Order" value={newestFirst ? "new" : "old"} onChange={(e) => setNewestFirst(e.target.value === "new")} className="h-12 rounded-xl border border-forest/15 bg-white px-3">
+                <option value="new">Newest first</option><option value="old">Oldest first (1, 2, 3…)</option>
+              </select></label>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={!rows?.length} onClick={() => downloadXlsx("qride-inventory.xlsx", inventoryRows(rows ?? []), buildXlsx)}><Download className="h-4 w-4" />Inventory Excel</Button>
             <Button variant="secondary" size="sm" disabled={!rows?.length} onClick={() => downloadCsv("qride-inventory.csv", inventoryRows(rows ?? []))}><Download className="h-4 w-4" />CSV</Button>
-            <Button variant="secondary" size="sm" disabled={!shown.length || working} onClick={() => askReissue("pdf")}><FileDown className="h-4 w-4" />QR sheet PDF</Button>
-            <Button variant="secondary" size="sm" disabled={!shown.length || working} onClick={() => askReissue("print")}><Printer className="h-4 w-4" />Print sheet</Button>
+            <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={() => openSheet("pdf")}><FileDown className="h-4 w-4" />QR sheet PDF</Button>
+            <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={() => openSheet("print")}><Printer className="h-4 w-4" />Print sheet</Button>
           </div>
         </div>
-        <p className="-mt-3 text-xs text-muted">Sheet and PDF cover the selected rows (or every row in the current search) that are still unclaimed. Each gets a NEW activation code for its tear-off strip, because existing codes are stored only as hashes.</p>
+        <p className="-mt-3 text-xs text-muted">No. is the running number in creation order (oldest = 1). PDF and print let you choose a number range. Each printed QR gets a NEW activation code for its tear-off strip, because existing codes are stored only as hashes.</p>
 
         {sel.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest px-4 py-2.5 text-sm text-white" role="status">
             <span>{sel.size} selected</span>
             <span className="flex gap-2">
               <Button size="sm" variant="ghost" className="text-white hover:bg-white/10" onClick={() => setSel(new Set())}>Clear</Button>
-              <Button size="sm" variant="danger" onClick={() => openDelete({ kind: "selected", records: (rows ?? []).filter((r) => sel.has(r.token)) })}><Trash2 className="h-4 w-4" />Delete selected</Button>
+              <Button size="sm" variant="danger" onClick={() => openDelete({ kind: "selected", records: ordered.filter((x) => sel.has(x.r.token)).map((x) => x.r) }, sel.size > 1)}><Trash2 className="h-4 w-4" />Delete selected</Button>
             </span>
           </div>
         )}
 
         {rows === null ? <Skeleton className="h-64" /> : shown.length === 0 ? <EmptyState icon={<Search className="h-6 w-6" />} title="No QR codes" body="Generate a batch above, or adjust your search." /> : (
           <div className="overflow-x-auto rounded-2xl border border-forest/10 bg-white shadow-card">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="bg-forest/5 text-muted"><tr>
-                <th className="w-10 p-3"><input type="checkbox" aria-label="Select all shown" checked={allShownSelected} onChange={() => setSel(allShownSelected ? new Set() : new Set(shown.map((r) => r.token)))} /></th>
-                <th>Serial no</th><th>Status</th><th>Created</th><th>Activated</th><th className="pr-3 text-right">Actions</th></tr></thead>
-              <tbody>{shown.map((r) => {
+                <th className="w-10 p-3"><input type="checkbox" aria-label="Select all shown" checked={allShownSelected} onChange={() => setSel(allShownSelected ? new Set() : new Set(shown.map((x) => x.r.token)))} /></th>
+                <th>No.</th><th>Serial no</th><th>Status</th><th>Created</th><th>Activated</th><th className="pr-3 text-right">Actions</th></tr></thead>
+              <tbody>{shown.map(({ r, no }) => {
                 const ds = displayStatus(r);
                 return (
                   <tr key={r.token} className="border-t border-forest/10">
                     <td className="p-3"><input type="checkbox" aria-label={`Select ${formatSerial(r.token)}`} checked={sel.has(r.token)} onChange={() => toggle(r.token)} /></td>
+                    <td className="font-semibold tabular-nums" data-testid="seq">{no}</td>
                     <td className="font-mono" translate="no">{formatSerial(r.token)}</td>
-                    <td><Badge tone={TONE[ds]}>{LABEL[ds]}</Badge></td>
+                    <td className="space-x-1 whitespace-nowrap">
+                      <Badge tone={TONE[ds]}>{LABEL[ds]}</Badge>
+                      {r.ownerId === uid && <Badge tone="info">Yours</Badge>}
+                      {r.adminProtected && <span title="Protected from bulk deletion" className="inline-flex align-middle"><ShieldCheck className="h-4 w-4 text-emerald" aria-label="Protected" /></span>}
+                    </td>
                     <td>{r.createdAt?.toDate().toLocaleDateString()}</td><td>{r.activatedAt?.toDate().toLocaleDateString() ?? "-"}</td>
                     <td className="space-x-1 whitespace-nowrap pr-3 text-right">
                       <Button size="sm" variant="secondary" onClick={() => setDetailToken(r.token)}>Details / Edit</Button>
@@ -193,18 +258,21 @@ export default function Inventory() {
             </table>
           </div>
         )}
-        {rows && rows.length >= 300 && <p className="text-xs text-muted">Showing the latest 300 QRs. Search and exports cover these; &quot;Delete all&quot; covers everything.</p>}
+        {rows && rows.length >= MAX_LOADED && <p className="text-xs text-muted">Only the first {MAX_LOADED} QRs (by creation date) are loaded, so numbers and ranges cover those. &quot;Delete all&quot; covers everything.</p>}
 
-        <Card className="space-y-2 border-red-200">
-          <h2 className="font-semibold text-red-800">Delete all QR codes</h2>
-          <p className="text-sm text-muted">Permanently removes every QR, its profile, notes and activation codes, including customers&apos; active QRs. Printed cards will show &quot;QR code not found&quot;.</p>
-          <Button variant="danger" size="sm" disabled={working} onClick={openDeleteAll}><Trash2 className="h-4 w-4" />Delete all QR codes…</Button>
+        <Card className="space-y-3 border-red-200">
+          <h2 className="font-semibold text-red-800">Danger zone</h2>
+          <p className="text-sm text-muted">Delete all permanently removes every QR, its profile, notes and activation codes, including customers&apos; active QRs, unless you keep your own and protected QRs in the confirmation step. Printed cards will show &quot;QR code not found&quot;.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" size="sm" disabled={working} onClick={openDeleteAll}><Trash2 className="h-4 w-4" />Delete all QR codes…</Button>
+            <Button variant="secondary" size="sm" disabled={working} onClick={runRulesCheck}><ShieldCheck className="h-4 w-4" />Check Firestore rules</Button>
+          </div>
         </Card>
       </div>
 
       {detail && user && (
-        <QrDetailDialog record={detail} uid={uid} onClose={() => setDetailToken(null)} onChanged={load}
-          onFresh={(f) => { setDetailToken(null); setFresh(f); }} onDelete={(r) => { setDetailToken(null); openDelete({ kind: "selected", records: [r] }); }} />
+        <QrDetailDialog record={detail} no={noOf.get(detail.token)} uid={uid} onClose={() => setDetailToken(null)} onChanged={load}
+          onDelete={(r) => { setDetailToken(null); openDelete({ kind: "selected", records: [r] }, false); }} />
       )}
 
       <Dialog open={!!fresh} onClose={() => setFresh(null)} title="Download your cards now">
@@ -213,7 +281,12 @@ export default function Inventory() {
             {siteUrlProblem(siteBase()) && <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm font-medium text-red-900">These QR codes point to {siteBase()}, which will not work for customers. Do not print them.</p>}
             {fresh.items.length <= 5 && (
               <ul className="space-y-1 rounded-xl bg-mint p-3 font-mono text-sm" translate="no" aria-label="New activation codes">
-                {fresh.items.map((i) => <li key={i.token} className="flex items-center justify-between gap-3"><span>{formatSerial(i.token)}</span><span className="font-semibold">{i.code}</span></li>)}
+                {fresh.items.map((i) => (
+                  <li key={i.token} className="flex items-center justify-between gap-3">
+                    <span>{formatSerial(i.token)}</span><span className="font-semibold">{i.code}</span>
+                    <CopyButton text={i.code} label="Copy" doneLabel="Copied" size="sm" />
+                  </li>
+                ))}
               </ul>
             )}
             <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Activation codes exist only on this screen: they are stored as hashes and can&apos;t be shown again. Keep printed cards private until the owner tears off the code strip.</p>
@@ -225,25 +298,56 @@ export default function Inventory() {
         )}
       </Dialog>
 
-      <Dialog open={!!reissue} onClose={() => setReissue(null)} title="Issue new activation codes?">
-        {reissue && (
+      <Dialog open={!!sheetAsk} onClose={() => setSheetAsk(null)} title={sheetAsk?.mode === "print" ? "Print sheet" : "QR sheet PDF"}>
+        {sheetAsk && (
           <div className="space-y-4 text-sm">
-            <p><strong>{reissue.targets.length}</strong> unclaimed QR(s) will get a <strong>new activation code</strong> for the tear-off strip. Their current codes are revoked immediately, so any card already printed with an old code will be refused at activation.</p>
-            {reissue.skipped > 0 && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{reissue.skipped} selected QR(s) are skipped: only unclaimed QRs can carry a tear-off code.</p>}
+            <div className="grid grid-cols-2 rounded-xl bg-forest/5 p-1 font-medium" role="tablist" aria-label="Which QRs">
+              <button type="button" role="tab" aria-selected={scope === "range"} onClick={() => setScope("range")} className={scope === "range" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted"}>Number range</button>
+              <button type="button" role="tab" aria-selected={scope === "selected"} disabled={sel.size === 0} onClick={() => setScope("selected")} className={scope === "selected" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted disabled:opacity-40"}>Selected ({sel.size})</button>
+            </div>
+            {scope === "range" ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input label="Start no." inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value)} autoComplete="off" />
+                  <Input label="End no. (empty = to last)" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value)} placeholder="last" autoComplete="off" />
+                </div>
+                {!range.ok ? <p role="alert" className="rounded-lg bg-red-50 p-2 font-medium text-red-900">{range.error}</p> : (
+                  <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">
+                    {rangeLabel(range)}: {range.count} QR{range.count === 1 ? "" : "s"} in range
+                    {range.clamped && <span className="font-normal text-muted"> (end set to the last number, {ordered.length})</span>}
+                    <span className="block font-normal text-ink">{sheetTargets.length} will be printed{sheetSkipped > 0 ? `, ${sheetSkipped} skipped (already activated)` : ""}.</span>
+                    {sheetPool.length > 0 && <span className="block text-xs font-normal text-muted" translate="no">First: No. {noOf.get(sheetPool[0].token)} {formatSerial(sheetPool[0].token)} · Last: No. {noOf.get(sheetPool[sheetPool.length - 1].token)} {formatSerial(sheetPool[sheetPool.length - 1].token)}</span>}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">{sheetPool.length} selected: {sheetTargets.length} will be printed{sheetSkipped > 0 ? `, ${sheetSkipped} skipped (already activated)` : ""}.</p>
+            )}
+            <p><strong>{sheetTargets.length}</strong> unclaimed QR(s) will get a <strong>new activation code</strong> for the tear-off strip. Their current codes are revoked immediately, so any card already printed with an old code will be refused at activation. Only unclaimed QRs can carry a tear-off code.</p>
             <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand the old codes stop working.</label>
-            <div className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setReissue(null)}>Cancel</Button><Button className="flex-1" disabled={!ack} loading={busy} onClick={confirmReissue}>Issue codes &amp; continue</Button></div>
+            <div className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setSheetAsk(null)}>Cancel</Button><Button className="flex-1" disabled={!ack || !sheetValid || sheetTargets.length === 0} loading={busy} onClick={confirmSheet}>Issue codes &amp; continue</Button></div>
           </div>
         )}
       </Dialog>
 
-      <Dialog open={!!del} onClose={() => !busy && setDel(null)} title={del?.kind === "all" ? "Delete ALL QR codes" : `Delete ${delCount} QR code${delCount === 1 ? "" : "s"}`}>
+      <Dialog open={!!del} onClose={() => !busy && setDel(null)} title={del?.kind === "all" ? "Delete ALL QR codes" : `Delete ${delCandidates.length} QR code${delCandidates.length === 1 ? "" : "s"}`}>
         {del && (
           <div className="space-y-4 text-sm">
-            <p className="rounded-lg bg-red-50 p-3 font-medium text-red-900">This cannot be undone. {delCount} QR code(s), their profiles, notes and activation codes will be permanently deleted. Printed cards of these QRs will show &quot;QR code not found&quot;.</p>
-            {del.kind === "selected" && delCustomers > 0 && <p className="rounded-lg bg-amber-50 p-3 text-amber-900"><strong>{delCustomers}</strong> of them already belong to customers (active, deactivated or suspended). Those customers lose their QR.</p>}
-            {del.kind === "all" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">This includes every customer&apos;s active QR.</p>}
-            <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand and want to permanently delete {delCount} QR code(s).</label>
-            {needWord && <Input label={`Type ${DELETE_WORD} to confirm`} value={word} onChange={(e) => setWord(e.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} />}
+            <label className="flex items-start gap-2 rounded-xl bg-mint p-3">
+              <input type="checkbox" className="mt-0.5" checked={keepMine} onChange={(e) => { setKeepMine(e.target.checked); setAck(false); }} />
+              <span><strong>Keep my own active QRs and QRs I marked as protected</strong> (exclude them from deletion). {keepMine ? `${keptList.length} of ${delCandidates.length} will be kept.` : "Nothing is excluded."}</span>
+            </label>
+            {delTargets.length === 0 ? (
+              <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Nothing would be deleted: every one of these QRs is yours or protected. Untick the box above to include them.</p>
+            ) : (
+              <>
+                <p className="rounded-lg bg-red-50 p-3 font-medium text-red-900">This cannot be undone. {delTargets.length} QR code(s), their profiles, notes and activation codes will be permanently deleted. Printed cards of these QRs will show &quot;QR code not found&quot;.</p>
+                {delCustomers > 0 && del.kind === "selected" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900"><strong>{delCustomers}</strong> of them already belong to customers (active, deactivated or suspended). Those customers lose their QR.</p>}
+                {del.kind === "all" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">This includes every customer&apos;s active QR.</p>}
+                <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand and want to permanently delete {delTargets.length} QR code(s).</label>
+                {needWord && <Input label={`Type ${DELETE_WORD} to confirm`} value={word} onChange={(e) => setWord(e.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} />}
+              </>
+            )}
             <div className="flex gap-2"><Button variant="secondary" className="flex-1" disabled={busy} onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" className="flex-1" disabled={!canDelete} loading={busy} onClick={confirmDelete}>Delete permanently</Button></div>
           </div>
         )}

@@ -42,3 +42,11 @@ Run each on **iPhone (Safari)** and **Android (Chrome)**:
 - [ ] Print a 9-card sheet from desktop Chrome at 100% scale: each card is 60 mm wide, the tear-off strip is on every card, nothing is cut at the page edge
 - [ ] Print a sheet of 12 cards: second page has the remaining 3
 - [ ] Scan a printed card with the phone camera: opens https://qride-live.vercel.app/q/<token>
+
+## Added in r5
+- [ ] iPhone Safari, username-only owner: "WhatsApp'ı Aç" opens WhatsApp on the OWNER's chat (not your own), the message is on the clipboard, paste works. If WhatsApp shows something else, change `usernameChatUrl()` in `src/lib/whatsapp-service.ts` only
+- [ ] Android Chrome: same check; also with WhatsApp Business only installed
+- [ ] When the chat does not open: "WhatsApp ana ekranını aç" opens the WhatsApp home screen and the instruction names the @username
+- [ ] Coming back from WhatsApp the page, the selected message and the bottom bar are still there
+- [ ] Scan an unactivated QR: it stays on the information screen until "QR'ı Aktifleştir" is tapped
+- [ ] Admin: publish the rules, press "Check Firestore rules", delete one QR, delete a selection, "Delete all" with "keep my own" ticked

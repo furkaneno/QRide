@@ -4,7 +4,7 @@ import { Download, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { CopyButton } from "@/components/qr/copy-button";
 import { Badge, Button, Dialog, Input, Textarea } from "@/components/ui";
-import { adminResetToUnclaimed, adminSetStatus, adminUpdateProfile, getQrDetails, reissueActivationCodes, saveAdminNote, type GeneratedItem, type QrDetails } from "@/lib/admin-service";
+import { adminResetToUnclaimed, adminSetStatus, adminUpdateProfile, getQrDetails, reissueActivationCodes, saveAdminNote, setProtected, type GeneratedItem, type QrDetails } from "@/lib/admin-service";
 import { friendlyError } from "@/lib/firestore";
 import { displayStatus, formatSerial } from "@/lib/serial";
 import { renderSticker } from "@/lib/sticker";
@@ -18,8 +18,8 @@ const TONE = { unclaimed: "unclaimed", active: "active", deactivated: "inactive"
 const date = (t: { toDate(): Date } | null | undefined) => (t ? t.toDate().toLocaleString() : "-");
 const msg = (e: unknown) => (e instanceof Error && !(e as { code?: string }).code ? e.message : friendlyError(e));
 
-export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDelete }: {
-  record: QrRecord; uid: string; onClose: () => void; onChanged: () => Promise<void> | void; onFresh: (f: Fresh) => void; onDelete: (r: QrRecord) => void;
+export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }: {
+  record: QrRecord; no?: number; uid: string; onClose: () => void; onChanged: () => Promise<void> | void; onDelete: (r: QrRecord) => void;
 }) {
   const [details, setDetails] = useState<QrDetails | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -31,6 +31,10 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmReissue, setConfirmReissue] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  /** A freshly issued activation code. It exists only in memory (the database keeps just a hash), so it is shown here, once, with a copy button. */
+  const [issued, setIssued] = useState<string | null>(null);
+  /** Shown immediately when ticked, then confirmed by the save (reverted if the save fails). */
+  const [prot, setProt] = useState(record.adminProtected === true);
   const url = qrUrl(record.token);
   const ds = displayStatus(record);
   const owned = !!record.ownerId;
@@ -47,7 +51,9 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record.token, record.ownerId, record.status]);
   useEffect(() => { setStatus(record.status); }, [record.status]);
-  useEffect(() => { try { setPreview(renderSticker({ url, token: record.token }, 6)); } catch { setPreview(null); } }, [url, record.token]);
+  useEffect(() => { setIssued(null); }, [record.token]);
+  useEffect(() => { setProt(record.adminProtected === true); }, [record.adminProtected, record.token]);
+  useEffect(() => { try { setPreview(renderSticker({ url, token: record.token, ...(issued ? { code: issued } : {}) }, 6)); } catch { setPreview(null); } }, [url, record.token, issued]);
 
   async function run(key: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(key);
@@ -59,8 +65,8 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
     try {
       const items = await reissueActivationCodes([record], uid);
       if (!items.length) throw new Error("Only unclaimed QRs can get a new code.");
-      downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code }));
-      onFresh({ batchId: `reissue-${record.token}`, items, createdAt: new Date() });
+      setIssued(items[0].code);
+      try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code })); } catch { /* the code is on screen; the PNG can be downloaded again below */ }
       setConfirmReissue(false);
       await onChanged();
     } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
@@ -73,9 +79,22 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
       <div className="space-y-6 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={TONE[ds]}>{STATUS_LABEL[ds]}</Badge>
+          {no !== undefined && <span className="rounded-full bg-forest/5 px-2.5 py-0.5 text-xs font-medium text-forest">No. {no}</span>}
           <span className="break-all font-mono text-xs text-muted" translate="no">{url}</span>
           <CopyButton text={url} label="Copy link" size="sm" />
         </div>
+
+        {issued && (
+          <div role="status" className="space-y-3 rounded-2xl border-2 border-emerald bg-mint p-4">
+            <p className="font-semibold text-forest">New activation code <span className="font-normal text-muted">(shown once)</span></p>
+            <p className="text-center font-mono text-2xl font-bold tracking-wider text-forest" translate="no" aria-label="New activation code">{issued}</p>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton text={issued} label="Copy code" doneLabel="Copied" variant="primary" />
+              <Button variant="secondary" onClick={() => { try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: issued })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
+            </div>
+            <p className="text-xs text-muted">Only a hash of this code is stored, so it cannot be shown again after you close this window. Copy it or download the card now.</p>
+          </div>
+        )}
 
         <div className="grid gap-5 sm:grid-cols-[170px_1fr]">
           <div className="space-y-2">
@@ -92,6 +111,7 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
               <Button size="sm" variant="secondary" className="w-full" onClick={() => downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token }))}><Download className="h-4 w-4" />Download card PNG</Button>
             )}
             {!unclaimed && <p className="text-xs text-muted">Activation codes are stored only as hashes, so an activated QR&apos;s card shows a masked code area.</p>}
+            {unclaimed && !issued && <p className="text-xs text-muted">The current code is stored only as a hash and cannot be shown. Issue a new one to see it here.</p>}
           </div>
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -121,6 +141,17 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
             </select>
             <Button size="sm" disabled={status === record.status} loading={busy === "status"} onClick={() => run("status", () => adminSetStatus(record.token, status, uid), "Status updated")}>Update status</Button>
           </div>
+          <label className="flex items-start gap-2 text-xs text-ink">
+            <input type="checkbox" className="mt-0.5" checked={prot} disabled={busy === "protect"}
+              onChange={async (e) => {
+                const v = e.target.checked;
+                setProt(v); setBusy("protect");
+                try { await setProtected(record.token, v, uid); toast.success(v ? "Protected from bulk deletion" : "Protection removed"); await onChanged(); }
+                catch (err) { setProt(!v); toast.error(msg(err)); }
+                finally { setBusy(null); }
+              }} />
+            Protect this QR from bulk deletion (it is skipped when &quot;Keep my own and protected QRs&quot; is ticked)
+          </label>
           {unclaimed && <p className="text-xs text-muted">{ds === "code_revoked" ? "This QR's activation code is revoked: it cannot be activated until a new code is issued." : "Unclaimed: waiting for its owner to activate it."}</p>}
         </section>
 
@@ -139,7 +170,7 @@ export function QrDetailDialog({ record, uid, onClose, onChanged, onFresh, onDel
                 setBusy("reset");
                 try {
                   const code = await adminResetToUnclaimed(record, uid);
-                  onFresh({ batchId: `reset-${record.token}`, items: [{ token: record.token, code }], createdAt: new Date() });
+                  setIssued(code);
                   setConfirmReset(false); toast.success("QR is unclaimed again"); await onChanged();
                 } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
               }}>Remove user &amp; reset to unclaimed</Button>

@@ -11,6 +11,9 @@ export const matchesSerial = (token: string, query: string) => {
   return n === "" || token.includes(n);
 };
 
+/** Search box: serial (with/without #) OR, for a plain number, the running number. */
+export const matchesQuery = (token: string, no: number, query: string) => matchesSerial(token, query) || (/^\d{1,6}$/.test(query.trim()) && Number(query.trim()) === no);
+
 export type DisplayStatus = "unclaimed" | "active" | "deactivated" | "suspended" | "code_revoked";
 
 /** The status an admin sees. The stored status stays unclaimed|active|inactive|suspended; "revoked" is a flag on an unclaimed QR. */

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Op = { op: string; path: string; data?: Record<string, unknown>; merge?: boolean };
 const batches: Op[][] = [];
 const queue: { docs: { id: string; data: () => Record<string, unknown>; ref: { path: string } }[] }[] = [];
-const queries: { col: string; where: unknown[]; lim?: number }[] = [];
+const queries: { col: string; where: unknown[]; lim?: number; after?: unknown }[] = [];
 const mkRef = (p: string) => ({ path: p, firestore: "db" });
+const denied = new Set<string>(); let denyCode = "permission-denied"; const calls: string[] = [];
 vi.mock("firebase/firestore", () => ({
   writeBatch: () => { const ops: Op[] = []; return {
     set: (r: { path: string }, data: Record<string, unknown>, o?: { merge?: boolean }) => ops.push({ op: "set", path: r.path, data, merge: !!o?.merge }),
@@ -15,7 +16,10 @@ vi.mock("firebase/firestore", () => ({
   serverTimestamp: () => "TS", addDoc: async () => ({ id: "x" }), getDoc: async () => ({ exists: () => false }),
   getDocs: async (q: unknown) => { queries.push(q as never); return queue.shift() ?? { docs: [] }; },
   getCountFromServer: async () => ({ data: () => ({ count: 7 }) }),
-  query: (c: { path: string }, ...cons: { w?: unknown[]; l?: number }[]) => ({ col: c.path, where: cons.filter((x) => x.w).map((x) => x.w), lim: cons.find((x) => x.l)?.l }),
+  documentId: () => "__name__", startAfter: (d: unknown) => ({ after: d }),
+  setDoc: async (r: { path: string }) => { if (denied.has(r.path.split("/")[0])) throw Object.assign(new Error("denied"), { code: "permission-denied" }); },
+  deleteDoc: async (r: { path: string }) => { calls.push("delete " + r.path); if (denied.has(r.path.split("/")[0])) throw Object.assign(new Error("denied"), { code: denyCode }); },
+  query: (c: { path: string }, ...cons: { w?: unknown[]; l?: number; after?: unknown }[]) => ({ col: c.path, where: cons.filter((x) => x.w).map((x) => x.w), lim: cons.find((x) => x.l)?.l, after: cons.find((x) => x.after)?.after }),
   where: (f: string, op: string, v: unknown) => ({ w: [f, op, v] }), limit: (l: number) => ({ l }), orderBy: () => ({}),
 }));
 vi.mock("@/lib/firestore", () => ({
@@ -24,13 +28,13 @@ vi.mock("@/lib/firestore", () => ({
 }));
 vi.mock("@/lib/qr-service", () => ({ getPublicQr: async () => null }));
 
-import { adminResetToUnclaimed, adminUpdateProfile, deleteAllQrs, deleteQrs, reissueActivationCodes } from "@/lib/admin-service";
+import { adminResetToUnclaimed, adminUpdateProfile, checkRules, deleteAllQrs, deleteQrs, isKept, listAllQrs, reissueActivationCodes, setProtected } from "@/lib/admin-service";
 import { hashCode } from "@/lib/token";
 import type { QrRecord } from "@/types";
 
 const rec = (o: Partial<QrRecord> & { token: string }): QrRecord => ({ ownerId: null, status: "unclaimed", activationHash: "OLD_" + o.token, batchId: "b", pendingTransferHash: null, createdAt: null, activatedAt: null, updatedAt: null, ...o });
 const flat = () => batches.flat();
-beforeEach(() => { batches.length = 0; queue.length = 0; queries.length = 0; });
+beforeEach(() => { batches.length = 0; queue.length = 0; queries.length = 0; denied.clear(); calls.length = 0; denyCode = "permission-denied"; });
 
 describe("reissueActivationCodes", () => {
   it("revokes the old code, creates a hashed new one, returns plain codes once, and ignores non-unclaimed QRs", async () => {
@@ -92,20 +96,75 @@ describe("deleteQrs", () => {
   });
 });
 
+const page = (ids: { id: string; ownerId?: string | null; adminProtected?: boolean }[]) => ({ docs: ids.map((x) => ({ id: x.id, data: () => ({ status: "active", ownerId: x.ownerId ?? null, activationHash: "H" + x.id, adminProtected: x.adminProtected }), ref: { path: "qrCodes/" + x.id } })) });
+
+describe("listAllQrs", () => {
+  it("reads every page with a cursor (300 per page), not just the first", async () => {
+    const ids = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: String(from + i).padStart(12, "A") }));
+    queue.push(page(ids(0, 300)), page(ids(300, 300)), page(ids(600, 5)));
+    const all = await listAllQrs();
+    expect(all).toHaveLength(605);
+    expect(queries).toHaveLength(3);
+    expect(queries[0].after).toBeUndefined();
+    expect(queries[1].after).toBeTruthy(); expect(queries[2].after).toBeTruthy();
+    expect(queries.every((q) => q.lim === 300)).toBe(true);
+  });
+});
+
+describe("isKept", () => {
+  it("spares the admin's own QRs and any QR marked protected, nothing else", () => {
+    expect(isKept({ ownerId: "admin1" }, "admin1")).toBe(true);
+    expect(isKept({ ownerId: "u9", adminProtected: true }, "admin1")).toBe(true);
+    expect(isKept({ ownerId: "u9" }, "admin1")).toBe(false);
+    expect(isKept({ ownerId: null }, "admin1")).toBe(false);
+  });
+});
+
 describe("deleteAllQrs", () => {
-  it("pages through every QR until none are left, then sweeps leftover codes and notes", async () => {
-    const page = (ids: string[]) => ({ docs: ids.map((id) => ({ id, data: () => ({ status: "unclaimed", activationHash: "H" + id }), ref: { path: "qrCodes/" + id } })) });
-    queue.push(page(["AAAAAAAAAAAA", "BBBBBBBBBBBB"]));   // qrCodes page 1
-    queue.push({ docs: [] });                             // activationCodes 'in' query inside deleteQrs
-    queue.push({ docs: [] });                             // qrCodes page 2 -> empty -> stop
-    queue.push({ docs: [{ id: "ORPHAN", data: () => ({}), ref: { path: "activationCodes/ORPHAN" } }] }); // sweep codes
-    queue.push({ docs: [] });
-    queue.push({ docs: [{ id: "NOTE", data: () => ({}), ref: { path: "adminNotes/NOTE" } }] });         // sweep notes
-    queue.push({ docs: [] });
-    const total = await deleteAllQrs("admin");
-    expect(total).toBe(2);
+  it("without 'keep': deletes every QR, then sweeps leftover codes and notes", async () => {
+    queue.push(page([{ id: "AAAAAAAAAAAA" }, { id: "BBBBBBBBBBBB" }]));   // listAllQrs
+    queue.push({ docs: [] });                                             // activationCodes 'in' query inside deleteQrs
+    queue.push({ docs: [{ id: "ORPHAN", data: () => ({}), ref: { path: "activationCodes/ORPHAN" } }] }, { docs: [] }); // sweep codes
+    queue.push({ docs: [{ id: "NOTE", data: () => ({}), ref: { path: "adminNotes/NOTE" } }] }, { docs: [] });          // sweep notes
+    const r = await deleteAllQrs("admin");
+    expect(r).toEqual({ deleted: 2, kept: 0 });
     const dels = flat().filter((o) => o.op === "delete").map((o) => o.path);
     expect(dels).toEqual(expect.arrayContaining(["qrCodes/AAAAAAAAAAAA", "qrCodes/BBBBBBBBBBBB", "publicQr/AAAAAAAAAAAA", "activationCodes/ORPHAN", "adminNotes/NOTE"]));
-    expect(queries.filter((q) => q.col === "qrCodes").every((q) => q.lim === 150)).toBe(true);
+  });
+  it("with 'keep': spares the admin's own and protected QRs (and their codes/notes), deletes the rest, does NOT sweep", async () => {
+    queue.push(page([{ id: "AAAAAAAAAAAA" }, { id: "MINEMINEMINE", ownerId: "admin" }, { id: "PROTPROTPROT", ownerId: "u7", adminProtected: true }, { id: "BBBBBBBBBBBB", ownerId: "u8" }]));
+    queue.push({ docs: [] });
+    const r = await deleteAllQrs("admin", undefined, true);
+    expect(r).toEqual({ deleted: 2, kept: 2 });
+    const dels = flat().filter((o) => o.op === "delete").map((o) => o.path);
+    expect(dels).toEqual(expect.arrayContaining(["qrCodes/AAAAAAAAAAAA", "qrCodes/BBBBBBBBBBBB"]));
+    expect(dels.some((p) => p.includes("MINEMINEMINE") || p.includes("PROTPROTPROT") || p.includes("HMINEMINEMINE"))).toBe(false);
+    expect(queries.filter((q) => q.col === "adminNotes")).toHaveLength(0);          // no sweep when something was kept
+    expect(queries.filter((q) => q.col === "activationCodes" && q.lim === 400)).toHaveLength(0);
+  });
+  it("with 'keep' and nothing to keep it behaves like a full wipe (sweeps)", async () => {
+    queue.push(page([{ id: "AAAAAAAAAAAA" }])); queue.push({ docs: [] }); queue.push({ docs: [] }); queue.push({ docs: [] });
+    expect(await deleteAllQrs("admin", undefined, true)).toEqual({ deleted: 1, kept: 0 });
+    expect(queries.some((q) => q.col === "adminNotes")).toBe(true);
+  });
+});
+
+describe("setProtected", () => {
+  it("writes only the protection flag (admin-only field) to the private QR record", async () => {
+    await setProtected("AAAAAAAAAAAA", true, "admin");
+    expect(flat()).toEqual([{ op: "update", path: "qrCodes/AAAAAAAAAAAA", data: { adminProtected: true, updatedAt: "TS" } }]);
+  });
+});
+
+describe("checkRules (probes the PUBLISHED rules)", () => {
+  it("returns an empty list when delete + notes are allowed", async () => { expect(await checkRules()).toEqual([]); });
+  it("names exactly the capabilities the published rules refuse", async () => {
+    denied.add("qrCodes"); denied.add("adminNotes");
+    expect(await checkRules()).toEqual(["delete qrCodes", "write adminNotes"]);
+    expect(calls.every((c) => c.includes("RULESPROBE00"))).toBe(true); // only a dummy id is ever touched
+  });
+  it("a non-permission failure (e.g. offline) is not misreported as outdated rules", async () => {
+    denied.add("publicQr"); denyCode = "unavailable";
+    await expect(checkRules()).rejects.toMatchObject({ code: "unavailable" });
   });
 });

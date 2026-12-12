@@ -1,4 +1,5 @@
-import { addDoc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
+import { addDoc, deleteDoc, documentId, getCountFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, startAfter, where, writeBatch } from "firebase/firestore";
+import type { QueryDocumentSnapshot, QuerySnapshot } from "firebase/firestore";
 import type { PublicQr, QrRecord, QrStatus } from "@/types";
 import { col, ref } from "./firestore";
 import { getPublicQr } from "./qr-service";
@@ -27,8 +28,8 @@ export async function generateBatch(count: number, adminUid: string): Promise<{ 
   return { batchId, items };
 }
 
-export async function listQrs(max = 300): Promise<QrRecord[]> {
-  const snap = await getDocs(query(col.qrCodes(), orderBy("createdAt", "desc"), limit(max)));
+export async function listQrs(max = 2000): Promise<QrRecord[]> {
+  const snap = await getDocs(query(col.qrCodes(), orderBy("createdAt", "asc"), limit(max)));
   return snap.docs.map((d) => ({ ...(d.data() as QrRecord), token: d.id }));
 }
 
@@ -173,31 +174,74 @@ export async function deleteQrs(records: Deletable[], adminUid: string, onProgre
   return done;
 }
 
-/** Delete EVERY QR (all pages, not just the ones on screen), then sweep leftover code records. */
-export async function deleteAllQrs(adminUid: string, onProgress?: (done: number) => void): Promise<number> {
-  let total = 0;
-  for (let guard = 0; guard < 2000; guard++) {
-    const snap = await getDocs(query(col.qrCodes(), limit(150)));
-    if (snap.docs.length === 0) break;
-    const records = snap.docs.map((d) => ({ ...(d.data() as QrRecord), token: d.id }));
-    total += await deleteQrs(records, adminUid);
-    onProgress?.(total);
+/** Every QR, read page by page (not just the 300 shown in the table). */
+export async function listAllQrs(): Promise<QrRecord[]> {
+  const out: QrRecord[] = [];
+  let last: QueryDocumentSnapshot | null = null;
+  for (let guard = 0; guard < 1000; guard++) {
+    const snap: QuerySnapshot = await getDocs(last
+      ? query(col.qrCodes(), orderBy(documentId()), startAfter(last), limit(300))
+      : query(col.qrCodes(), orderBy(documentId()), limit(300)));
+    snap.docs.forEach((d) => out.push({ ...(d.data() as QrRecord), token: d.id }));
+    if (snap.docs.length < 300) break;
+    last = snap.docs[snap.docs.length - 1];
   }
-  for (let guard = 0; guard < 2000; guard++) {
-    const left = await getDocs(query(col.activationCodes(), limit(400)));
-    if (left.docs.length === 0) break;
-    const batch = writeBatch(ref.qr("x").firestore);
-    left.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+  return out;
+}
+
+/** QRs that bulk deletion must spare when "keep" is on: the admin's own QRs and any QR an admin marked as protected. */
+export const isKept = (r: Pick<QrRecord, "ownerId" | "adminProtected">, adminUid: string) => r.ownerId === adminUid || r.adminProtected === true;
+
+export async function setProtected(token: string, value: boolean, adminUid: string) {
+  const batch = writeBatch(ref.qr(token).firestore);
+  batch.update(ref.qr(token), { adminProtected: value, updatedAt: serverTimestamp() });
+  await batch.commit();
+  audit(value ? "qr_protected" : "qr_unprotected", token, adminUid);
+}
+
+/** After a FULL wipe: remove any activation-code / note documents that no QR points at any more. */
+export async function sweepLeftovers() {
+  for (const getCol of [col.activationCodes, col.adminNotes]) {
+    for (let guard = 0; guard < 2000; guard++) {
+      const left = await getDocs(query(getCol(), limit(400)));
+      if (left.docs.length === 0) break;
+      const batch = writeBatch(ref.qr("x").firestore);
+      left.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
   }
-  for (let guard = 0; guard < 2000; guard++) {
-    const notes = await getDocs(query(col.adminNotes(), limit(400)));
-    if (notes.docs.length === 0) break;
-    const batch = writeBatch(ref.qr("x").firestore);
-    notes.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
-  }
-  return total;
+}
+
+/**
+ * Delete EVERY QR (all pages). With `keepProtected`, the admin's own QRs and QRs marked as protected are spared;
+ * leftovers are only swept when nothing was kept (a kept QR may still own pending codes).
+ */
+export async function deleteAllQrs(adminUid: string, onProgress?: (done: number) => void, keepProtected = false): Promise<{ deleted: number; kept: number }> {
+  const all = await listAllQrs();
+  const targets = keepProtected ? all.filter((r) => !isKept(r, adminUid)) : all;
+  const kept = all.length - targets.length;
+  const deleted = await deleteQrs(targets, adminUid, onProgress);
+  if (kept === 0) await sweepLeftovers();
+  return { deleted, kept };
 }
 
 export const countAllQrs = async () => (await getCountFromServer(query(col.qrCodes()))).data().count;
+
+/**
+ * Probe the PUBLISHED Firestore rules with harmless operations on a dummy id (deleting a missing document changes nothing).
+ * Returns the capabilities the rules refuse; empty means everything the admin screens need is allowed.
+ */
+export async function checkRules(): Promise<string[]> {
+  const probe = "RULESPROBE00";
+  const tries: [string, () => Promise<unknown>][] = [
+    ["delete qrCodes", () => deleteDoc(ref.qr(probe))],
+    ["delete publicQr", () => deleteDoc(ref.publicQr(probe))],
+    ["delete activationCodes", () => deleteDoc(ref.code(probe))],
+    ["write adminNotes", async () => { await setDoc(ref.note(probe), { note: "", updatedAt: serverTimestamp(), updatedBy: "probe" }); await deleteDoc(ref.note(probe)); }],
+  ];
+  const failed: string[] = [];
+  for (const [name, fn] of tries) {
+    try { await fn(); } catch (e) { if ((e as { code?: string }).code === "permission-denied") failed.push(name); else throw e; }
+  }
+  return failed;
+}

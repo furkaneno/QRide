@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseQrId, formatCode, generateActivationCode, generateQrToken, hashCode, isValidCodeShape, isValidTokenShape, normalizeCode } from "@/lib/token";
 import { cleanMessage, normalizeUsername, validateUsername, validateWhatsappLink } from "@/lib/validation";
-import { buildContactLink } from "@/lib/whatsapp-service";
+import { buildContactLink, usernameChatUrl } from "@/lib/whatsapp-service";
 
 describe("tokens", () => {
   it("generates unique, well-formed QR tokens", () => {
@@ -41,21 +41,34 @@ describe("whatsapp link validation", () => {
 
 describe("contact link construction", () => {
   const message = "Aracınız çıkışı kapatıyor 🚗";
-  it("uses the owner link with encoded text", () => {
-    const r = buildContactLink({ username: "furkan34", whatsappLink: "https://wa.me/furkan34", message, experimentalUsernameLink: false });
+  const NAME_URL = (u: string) => `https://api.whatsapp.com/send/?text&username=${u}&type=username&app_absent=0`;
+  it("uses the owner's own wa.me link first, with the message URL-encoded in ?text=", () => {
+    const r = buildContactLink({ username: "furkan34", whatsappLink: "https://wa.me/furkan34", message });
     expect(r.kind).toBe("owner-link");
     expect(new URL(r.url!).searchParams.get("text")).toBe(message);
   });
-  it("returns none without a link when experiment is off", () => {
-    expect(buildContactLink({ username: "furkan34", message, experimentalUsernameLink: false }).kind).toBe("none");
+  it("with only a username: the username chat URL in exactly the requested format, with an EMPTY text parameter", () => {
+    const r = buildContactLink({ username: "@Furkan34", message });
+    expect(r).toEqual({ kind: "username-link", url: NAME_URL("furkan34") });
+    expect(r.url).toContain("?text&username=");          // bare "text", no value
+    expect(new URL(r.url!).searchParams.get("text")).toBe("");
+    expect(r.url).not.toContain(encodeURIComponent(message)); // the message is on the clipboard, never in the URL
   });
-  it("builds username link only when experiment is on", () => {
-    const r = buildContactLink({ username: "furkan34", message: "hi", experimentalUsernameLink: true });
-    expect(r).toEqual({ kind: "username-link", url: "https://wa.me/furkan34?text=hi" });
+  it("an invalid owner link does not block the username URL", () => {
+    expect(buildContactLink({ username: "furkan34", whatsappLink: "https://evil.example/x", message }).url).toBe(NAME_URL("furkan34"));
   });
-  it("never produces a phone based URL", () => {
-    const r = buildContactLink({ username: "x", whatsappLink: "https://wa.me/905551234567", message: "hi", experimentalUsernameLink: false });
-    expect(r.kind).toBe("none");
+  it("never produces a phone based URL or a recipient-less send URL", () => {
+    const r = buildContactLink({ username: "x", whatsappLink: "https://wa.me/905551234567", message: "hi" }); // "x" is not a valid username
+    expect(r).toEqual({ kind: "none", url: null });
+    for (const input of [{ username: "furkan34", message }, { username: "a.b_c9", message }, { whatsappLink: "https://wa.me/furkan34", message }]) {
+      const u = buildContactLink(input).url!;
+      expect(u).not.toMatch(/whatsapp:\/\/send/);
+      expect(u).not.toMatch(/phone=/);
+    }
+  });
+  it("no username and no link -> none (the page then opens the WhatsApp home screen)", () => {
+    expect(buildContactLink({ message }).kind).toBe("none");
+    expect(usernameChatUrl("")).toBeNull(); expect(usernameChatUrl("1bad")).toBeNull();
   });
 });
 
@@ -84,7 +97,7 @@ describe("link validation (hardened)", () => {
     expect(validateWhatsappLink("https://wa.me/message/ABC123XYZ").ok).toBe(true);
   });
   it("overrides any text param in the owner link", () => {
-    const r = buildContactLink({ whatsappLink: "https://wa.me/furkan34?text=evil", message: "hello", experimentalUsernameLink: false });
+    const r = buildContactLink({ whatsappLink: "https://wa.me/furkan34?text=evil", message: "hello" });
     expect(new URL(r.url!).searchParams.getAll("text")).toEqual(["hello"]);
   });
 });

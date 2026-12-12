@@ -1,10 +1,41 @@
-# Deploy notes for this release
+# Deploy notes (release r5-admin-delete)
 
-1. **Republish `firestore.rules`** (Firebase console > Firestore > Rules, or `firebase deploy --only firestore`). Changes:
-   - admins may now DELETE `qrCodes` and `publicQr` documents;
-   - new collection `adminNotes/{token}` readable/writable by admins only.
-   Nothing else changes: activation codes are still stored as hashes, owners and visitors gain no new access.
-2. **No new Firestore indexes** are required (single-field `in` and `limit` queries only).
-3. `NEXT_PUBLIC_SITE_URL` must be `https://qride-live.vercel.app` in Vercel (Production) before generating or printing cards. The admin inventory page shows the address and warns if it is localhost or not https. Changing an environment variable needs a redeploy.
-4. `npm install` is not needed for this release (no new packages).
-5. Existing QRs keep working. Printed cards from earlier batches stay valid; cards re-issued with *Print sheet / QR sheet PDF* get new codes and the old codes stop working.
+## 1. Publish `firestore.rules`  (REQUIRED: without it, deleting QRs fails with "You don't have permission to do that")
+
+The file in this project already allows admins to delete QR records. The error appears when the rules that are
+**published in Firebase** are older than this file. Publishing is a manual step; deploying the website does not do it.
+
+### A. Firebase console (no tools needed)
+1. Open <https://console.firebase.google.com> and pick your QRide project.
+2. Left menu: **Build > Firestore Database**, then the **Rules** tab.
+3. Select everything in the editor (Ctrl+A) and delete it.
+4. Open `firestore.rules` from this project in any text editor, copy ALL of it (Ctrl+A, Ctrl+C), paste it into the console editor.
+5. Check that line 3 reads `// RULES RELEASE: r5-admin-delete`. That is how you know the new file is the one in the editor.
+6. Click **Publish**. Wait about a minute.
+7. Open `/admin/inventory` and press **Check Firestore rules** (Danger zone). It must say "Firestore rules OK".
+   If it still lists blocked actions, reload the Rules tab and make sure line 3 is there and Publish really completed.
+
+### B. Firebase CLI
+```powershell
+npm install -g firebase-tools
+firebase login
+copy .firebaserc.example .firebaserc      # then put your project id inside
+firebase deploy --only firestore:rules
+```
+Run it in the project folder (where `firebase.json` is). `firebase deploy --only firestore` also publishes indexes (none are needed).
+
+### C. If it still says "permission"
+- The signed-in account needs a document `admins/<its UID>` (Firestore > Data > `admins`). The UID is in Authentication > Users.
+- Sign out and in again after changing rules or admins.
+
+## 2. What changed in the rules
+- admins can delete `qrCodes`, `publicQr`, `activationCodes` and `adminNotes` documents (batch deletes included);
+- new collection `adminNotes/{token}` (admin-only);
+- nothing is opened up for owners or visitors; activation codes are still stored only as hashes.
+
+## 3. Other release notes
+- No new Firestore indexes. No new npm packages: `npm install` is not required.
+- `NEXT_PUBLIC_SITE_URL` must be `https://qride-live.vercel.app` in Vercel (Production) before generating or printing. The admin page shows the address and warns if it is wrong. Changing an environment variable needs a redeploy.
+- New fields written by admins: `adminProtected` (on `qrCodes`). Nothing to migrate: it is simply absent on older records.
+- Numbers (No.) are computed from the creation order, they are not stored. Deleting QRs renumbers the later ones.
+- The admin list loads up to 2000 QRs (1 read each) per refresh.

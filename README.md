@@ -56,13 +56,19 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - **Details / Edit**: linked user (email/UID from `users`), WhatsApp username and link (editable), status (`unclaimed`, `active`, `deactivated`, `suspended`, derived `code_revoked`), dates, private admin note (collection `adminNotes`, admin-only), *Remove user & reset to unclaimed* (erases owner + WhatsApp data, issues a new code) and delete.
 - **Deleting** a QR removes its public profile, admin note and every activation/transfer code. *Delete selected* needs a tick (plus typing `DELETE` if any selected QR already belongs to a customer); *Delete all QR codes* needs both and deletes every QR, not only the 300 on screen. Deleted cards show "QR code not found". This cannot be undone.
 
+## 4f. Release r5 notes
+
+- **Unclaimed QR**: `/q/<token>` stays on an information screen with an **QR'ı Aktifleştir / Activate QR** button. Nothing jumps automatically; account creation / login / code entry start only after the click.
+- **WhatsApp'ı Aç** (priority order): 1) the owner's own `wa.me` link, message in `?text=`; 2) `https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0` (empty `text`, the message is copied to the clipboard first and the page waits up to 0.7 s for the copy before leaving); 3) no username: copy + WhatsApp home (`whatsapp://`, Android intent). The "didn't open?" box offers *Try again* and *Open WhatsApp home*. No WhatsApp Web button and no recipient-less `whatsapp://send` URL anywhere. **The username URL format was supplied by the product owner and is not verified on real devices.**
+- **Admin inventory**: running number *No.* (1 = oldest) beside the `#serial`; PDF / print take a **start no.** and an optional **end no.** (empty = to the last); delete dialogs offer *Keep my own active QRs and QRs I marked as protected*; the detail dialog shows a newly issued code with a Copy button; **Check Firestore rules** diagnoses permission errors. See `docs/DEPLOY_NOTES.md` for publishing `firestore.rules`.
+
 ## 4d. One QR, two behaviours (how it is wired)
 
 The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:
 
 | Status | What a scan does |
 |---|---|
-| `unclaimed` | goes straight to `/activate/<token>` (any `?code=`/`#code=` is carried over): create account or log in, 4-4-4-4 code, WhatsApp username |
+| `unclaimed` | info screen with an **Activate QR** button; the button opens `/activate/<token>` (any `?code=`/`#code=` is carried over): create account or log in, 4-4-4-4 code, WhatsApp username |
 | `active` | the visitor screen: username, messages, **WhatsApp'ı Aç**. No login, no activation prompt, only the public document is read |
 | `inactive` | polite inactive page with an owner log-in link |
 | `suspended` / unknown | unavailable / not found |
@@ -125,6 +131,6 @@ The logo (scan frame + chat bubble) lives in one place, `src/config/logo.ts`, an
 
 ## 9. Status
 
-Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 169 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
+Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 223 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
 
 **Not verified:** Firestore rules were written carefully but not run against the Firebase emulator. Test them (`firebase emulators:start`) before launch, especially activation, transfer and admin flows. The full flow was not run against a live Firebase project. WhatsApp behavior on iPhone and Android is untested (see below).

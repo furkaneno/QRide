@@ -1,11 +1,15 @@
 rules_version = '2';
 
+// RULES RELEASE: r5-admin-delete  (after publishing, this exact line must be visible in Firebase console > Firestore > Rules)
+
 // QRide security model
 //  - publicQr/{token}  : the ONLY data a visitor can read (username, link, optional profile). Get by token only, no listing.
 //  - qrCodes/{token}   : private record (ownerId, activation hash). Owner + admin only.
 //  - activationCodes/{sha256(code)} : one-time activation / transfer codes. Never readable by clients except admins;
 //                        rules read them internally to verify a claim.
+//  - adminNotes/{token}: private admin notes. Admin-only.
 //  - admins/{uid}      : created by hand in the Firebase console. Clients can never write it.
+//  Admins (a document in /admins/<uid>) may delete qrCodes, publicQr, activationCodes and adminNotes.
 service cloud.firestore {
   match /databases/{database}/documents {
 

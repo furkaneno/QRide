@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ExternalLink, EyeOff, Lock, MessageCircle, PauseCircle, QrCode, ShieldCheck, WifiOff } from "lucide-react";
 import { motion } from "framer-motion";
 import { dict } from "@/config/i18n";
@@ -14,7 +13,7 @@ import { openExternal, openNewTab } from "@/lib/navigate";
 import { copyText } from "@/lib/utils";
 import { cleanMessage } from "@/lib/validation";
 import { buildContactLink, displayUsername } from "@/lib/whatsapp-service";
-import { detectPlatform, planLaunch, WHATSAPP_WEB, type LaunchPlan } from "@/lib/whatsapp-launch";
+import { detectPlatform, homePlan, planLaunch, type LaunchPlan } from "@/lib/whatsapp-launch";
 import type { PublicQr } from "@/types";
 import { Button, Card, linkButtonClass, Skeleton } from "@/components/ui";
 import { LangToggle } from "@/components/layout/site-chrome";
@@ -26,7 +25,6 @@ type Load = { s: "loading" } | { s: "error" } | { s: "notfound" } | { s: "ok"; q
 
 export function PublicQrView({ token: rawToken }: { token: string }) {
   const token = rawToken.toUpperCase(); // printed tokens are upper case; tolerate lower-cased links
-  const router = useRouter();
   const { lang } = useLang();
   const t = dict[lang].pub;
   const [state, setState] = useState<Load>({ s: "loading" });
@@ -41,13 +39,6 @@ export function PublicQrView({ token: rawToken }: { token: string }) {
   }, [token]);
   useEffect(() => { void load(); }, [load]);
 
-  // One physical QR, two behaviours: not activated yet -> straight into activation (any ?code= / #code= is carried over);
-  // active -> the visitor screen below, with no login or activation prompt.
-  const unclaimed = state.s === "ok" && state.qr.status === "unclaimed";
-  useEffect(() => {
-    if (unclaimed) router.replace(`/activate/${token}${window.location.search}${window.location.hash}`);
-  }, [unclaimed, token, router]);
-
   return (
     <div className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-4 pb-safe pt-safe">
       <header className="flex items-center justify-between py-4">
@@ -61,7 +52,7 @@ export function PublicQrView({ token: rawToken }: { token: string }) {
         {state.s === "ok" && state.qr.status === "inactive" && <Notice icon={<PauseCircle />} title={t.inactiveTitle} body={t.inactiveBody} action={<Link href="/login?next=/dashboard" className="text-sm text-emerald underline">{t.ownerLogin}</Link>} />}
         {state.s === "ok" && state.qr.status === "suspended" && <Notice icon={<Lock />} title={t.suspendedTitle} body={t.suspendedBody} />}
         {state.s === "ok" && state.qr.status === "unclaimed" && (
-          <Notice icon={<QrCode />} title={t.unclaimedTitle} body={`${t.unclaimedBody} ${t.redirecting}`} action={<Link href={`/activate/${token}`} className={linkButtonClass("primary", "lg")}>{t.activate}</Link>} />
+          <Notice icon={<QrCode />} title={t.unclaimedTitle} body={t.unclaimedBody} action={<Link href={`/activate/${token}${window.location.search}${window.location.hash}`} className={linkButtonClass("primary", "lg") + " w-full"}>{t.activate}</Link>} />
         )}
         {state.s === "ok" && state.qr.status === "active" && <ContactForm qr={state.qr} />}
       </main>
@@ -107,19 +98,33 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
   const message = choice === "custom" ? cleanMessage(custom) : PRESET_MESSAGES.find((m) => m.id === choice)?.[lang] ?? "";
 
+  const hint = (kind: LaunchPlan["kind"]) => {
+    const key = copyState === "ok" ? "Ok" : copyState === "failed" ? "Fail" : "Wait";
+    const text = kind === "chat" ? t.hintChat : kind === "username" ? t[`hintUser${key}`] : t[`hintApp${key}`];
+    return text.replace("{user}", displayUsername(username));
+  };
+
   useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
-  async function go() {
+  /** `home`: skip the chat URL and just open the WhatsApp home screen (safe fallback). The message is copied in every case. */
+  async function go(home = false) {
     if (!choice) return setError(t.pickMessage);
     if (!message) return setError(t.empty);
     setError(null);
     // 1) Start the clipboard write FIRST and synchronously, inside the tap (iOS/Android only allow it during a user gesture).
     const copying = copyText(message);
     // 2) Launch WhatsApp straight away from the same tap so popup blockers and iOS/Android scheme rules are satisfied.
-    const r = buildContactLink({ username, whatsappLink: qr.whatsappLink, message });
-    const plan = planLaunch(detectPlatform(navigator.userAgent, navigator.maxTouchPoints), r.url);
+    const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
+    const plan = home ? homePlan(platform) : planLaunch(platform, buildContactLink({ username, whatsappLink: qr.whatsappLink, message }));
     setLaunched({ plan });
-    if (plan.newTab) openNewTab(plan.url); else openExternal(plan.url);
+    if (plan.newTab) {
+      openNewTab(plan.url); // this page stays alive, and a popup must be opened synchronously inside the tap
+    } else {
+      // Same-tab navigation unloads this page, which can cancel a clipboard write that is still pending. Give the copy a
+      // moment (at most 0.7 s) to finish first; the tap's user activation is still valid, so the navigation is allowed.
+      await Promise.race([copying, new Promise((r) => setTimeout(r, 700))]);
+      openExternal(plan.url);
+    }
     // 3) Tell the visitor whether the copy worked (shown in the always-visible action bar).
     setCopyState((await copying) ? "ok" : "failed");
   }
@@ -160,11 +165,11 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
       {launched && (
         <Card className="space-y-3 !p-4">
-          <p className="text-sm text-ink">{launched.plan.kind === "chat" ? t.hintChat : launched.plan.kind === "web" ? t.hintWeb : t.hintApp}</p>
+          <p className="text-sm text-ink">{hint(launched.plan.kind)}</p>
           <p className="flex items-center gap-2 border-t border-forest/10 pt-3 text-sm font-medium text-forest"><AlertTriangle className="h-4 w-4 text-amber-600" />{t.fallbackTitle}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="ghost" size="sm" onClick={go}>{t.retry}</Button>
-            <a href={WHATSAPP_WEB} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center justify-center rounded-xl text-sm font-medium text-forest hover:bg-forest/5">{t.openWeb}</a>
+          <div className={cn("grid gap-2", launched.plan.kind === "home" ? "grid-cols-1" : "grid-cols-2")}>
+            <Button variant="ghost" size="sm" onClick={() => go()}>{t.retry}</Button>
+            {launched.plan.kind !== "home" && <Button variant="ghost" size="sm" onClick={() => go(true)}>{t.openHome}</Button>}
           </div>
         </Card>
       )}
@@ -183,7 +188,7 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         )}
         <div className="grid grid-cols-2 gap-2">
           <CopyButton text={message} label={t.copyMsg} doneLabel={t.copied} variant="secondary" className="h-12 px-3" disabled={!message} />
-          <Button className="h-12 px-3" onClick={go}><ExternalLink className="h-4 w-4 shrink-0" />{t.cont}</Button>
+          <Button className="h-12 px-3" onClick={() => go()}><ExternalLink className="h-4 w-4 shrink-0" />{t.cont}</Button>
         </div>
       </div>
     </motion.div>

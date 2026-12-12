@@ -21,6 +21,8 @@ export interface QrRecord {
   pendingTransferHash: string | null;
   codeRevoked?: boolean;
   claimedWithHash?: string | null;
+  /** Set by an admin: excluded from bulk deletion when "keep protected" is on. */
+  adminProtected?: boolean;
   createdAt: Timestamp | null;
   activatedAt: Timestamp | null;
   updatedAt: Timestamp | null;
