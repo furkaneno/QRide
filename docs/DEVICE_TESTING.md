@@ -58,3 +58,10 @@ Run each on **iPhone (Safari)** and **Android (Chrome)**:
 - [ ] Activation on a phone, step 1 -> 2 -> 3 completes without the white "client-side exception" screen; reloading afterwards shows "QR'ınız aktif", not "zaten aktif"
 - [ ] Admin: Details / Edit on a NEW unclaimed QR shows `XXXX - XXXX - XXXX - XXXX` + Copy; the same code activates the QR
 - [ ] Admin: delete one QR / selected / all still works (also removes its adminCodes copy)
+
+## If "WhatsApp'ı Aç" still does not open the owner's chat (diagnosis, 2 minutes)
+Send yourself these two links (Notes, Telegram, anything), open them on the VISITOR phone by tapping:
+1. `https://api.whatsapp.com/send/?text&username=<owner username>&type=username&app_absent=0`  (what the button uses)
+2. `https://wa.me/<owner username>`  (the form WhatsApp's help page documents)
+- Opens the owner's chat: the page is fine, tell me which phone/browser fails.
+- Opens WhatsApp home / "not found": the cause is outside the page. Check (a) the VISITOR's WhatsApp is up to date and has the username feature, (b) the OWNER's username is active and has NO username key (a key blocks first contact), (c) the username is typed exactly as in WhatsApp.

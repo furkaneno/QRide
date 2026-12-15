@@ -9,7 +9,7 @@ import { useLang } from "@/hooks/use-lang";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { getPublicQr } from "@/lib/qr-service";
 import { isValidTokenShape } from "@/lib/token";
-import { openExternal, openNewTab } from "@/lib/navigate";
+import { openExternal } from "@/lib/navigate";
 import { copyText } from "@/lib/utils";
 import { cleanMessage } from "@/lib/validation";
 import { buildContactLink, displayUsername } from "@/lib/whatsapp-service";
@@ -99,28 +99,36 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
   useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
-  /**
-   * ONE button, ONE way to open WhatsApp: the owner's username chat (see whatsapp-service.ts). The message is copied to the
-   * clipboard in the same tap because the username link carries no text.
-   */
-  async function go() {
-    if (!choice) return setError(t.pickMessage);
-    if (!message) return setError(t.empty);
+  const contact = buildContactLink({ username, whatsappLink: qr.whatsappLink, message });
+  const platform = typeof navigator === "undefined" ? "desktop" : detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
+  const chatPlan = contact.url ? planLaunch(platform, contact) : null;
+
+  /** Checks the choice before ANY navigation; returns false (and shows why) when the visitor has not picked a message yet. */
+  function ready(): boolean {
+    if (!choice) { setError(t.pickMessage); return false; }
+    if (!message) { setError(t.empty); return false; }
     setError(null);
-    // 1) Start the clipboard write FIRST and synchronously, inside the tap (iOS/Android only allow it during a user gesture).
+    return true;
+  }
+
+  /**
+   * The normal case (the owner has a username): "WhatsApp'ı Aç" is a REAL link (<a href>) to the owner's username chat
+   * (see whatsapp-service.ts). The tap itself navigates, exactly like tapping that link anywhere else on the phone, so
+   * iOS / Android hand it to the WhatsApp app. The only thing the handler does is copy the message to the clipboard
+   * (the username link carries no text); the copy is started synchronously inside the tap. No script-driven navigation,
+   * no waiting.
+   */
+  function onOpenLink(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (!ready()) { e.preventDefault(); return; }
+    void copyText(message).then((ok) => setCopyState(ok ? "ok" : "failed"));
+  }
+
+  /** Fallback only when there is no chat URL at all (no valid username): copy, then open the WhatsApp home screen. */
+  async function openHome() {
+    if (!ready()) return;
     const copying = copyText(message);
-    // 2) Launch WhatsApp straight away from the same tap so popup blockers and iOS/Android scheme rules are satisfied.
-    const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
-    const plan = planLaunch(platform, buildContactLink({ username, whatsappLink: qr.whatsappLink, message }));
-    if (plan.newTab) {
-      openNewTab(plan.url); // this page stays alive, and a popup must be opened synchronously inside the tap
-    } else {
-      // Same-tab navigation unloads this page, which can cancel a clipboard write that is still pending. Give the copy a
-      // moment (at most 0.7 s) to finish first; the tap's user activation is still valid, so the navigation is allowed.
-      await Promise.race([copying, new Promise((r) => setTimeout(r, 700))]);
-      openExternal(plan.url);
-    }
-    // 3) Tell the visitor whether the copy worked (shown in the always-visible action bar).
+    await Promise.race([copying, new Promise((r) => setTimeout(r, 700))]);
+    openExternal(planLaunch(platform, contact).url);
     setCopyState((await copying) ? "ok" : "failed");
   }
 
@@ -172,7 +180,12 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         )}
         <div className="grid grid-cols-2 gap-2">
           <CopyButton text={message} label={t.copyMsg} doneLabel={t.copied} variant="secondary" className="h-12 px-3" disabled={!message} />
-          <Button className="h-12 px-3" onClick={() => go()}><ExternalLink className="h-4 w-4 shrink-0" />{t.cont}</Button>
+          {chatPlan ? (
+            <a href={chatPlan.url} target={chatPlan.newTab ? "_blank" : undefined} rel="noopener noreferrer" onClick={onOpenLink}
+              className={cn(linkButtonClass("primary"), "h-12 px-3")}><ExternalLink className="h-4 w-4 shrink-0" /><span>{t.cont}</span></a>
+          ) : (
+            <Button className="h-12 px-3" onClick={() => void openHome()}><ExternalLink className="h-4 w-4 shrink-0" />{t.cont}</Button>
+          )}
         </div>
       </div>
     </motion.div>
