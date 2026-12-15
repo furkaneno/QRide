@@ -29,17 +29,26 @@ export type ContactResolution =
  */
 export const INCLUDE_TEXT_IN_USERNAME_LINK = false;
 
-export function usernameChatUrl(username?: string | null, message?: string): string | null {
+/**
+ * "api" (default): https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0
+ * "wame": https://wa.me/<user>, the short form WhatsApp's help page documents.
+ * Only the default is used in production. The visitor page accepts `?wa=wame` in the address bar so a link style can be
+ * tried on a real iPhone / Android without redeploying (see docs/DEVICE_TESTING.md).
+ */
+export type UsernameLinkStyle = "api" | "wame";
+
+export function usernameChatUrl(username?: string | null, message?: string, style: UsernameLinkStyle = "api"): string | null {
   if (!username) return null;
   const u = validateUsername(username);
   if (!u.ok) return null;
+  if (style === "wame") return `https://wa.me/${encodeURIComponent(u.value)}`;
   const text = INCLUDE_TEXT_IN_USERNAME_LINK && message ? `text=${encodeURIComponent(cleanMessage(message))}` : "text";
   return `https://api.whatsapp.com/send/?${text}&username=${encodeURIComponent(u.value)}&type=username&app_absent=0`;
 }
 
-export function buildContactLink(opts: { username?: string | null; whatsappLink?: string | null; message: string }): ContactResolution {
+export function buildContactLink(opts: { username?: string | null; whatsappLink?: string | null; message: string; style?: UsernameLinkStyle }): ContactResolution {
   const message = cleanMessage(opts.message);
-  const byName = usernameChatUrl(opts.username, message);
+  const byName = usernameChatUrl(opts.username, message, opts.style);
   if (byName) return { kind: "username-link", url: byName };
   if (opts.whatsappLink) {
     const check = validateWhatsappLink(opts.whatsappLink);

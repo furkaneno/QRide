@@ -107,6 +107,18 @@ describe("public QR page", () => {
     expect(screen.queryByText(/whatsapp web/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /web/i })).toBeNull();
   });
+  it("test switch: ?wa=wame makes the same button use https://wa.me/<username>; without it the default URL is used", async () => {
+    getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
+    window.history.replaceState(null, "", `/q/${TOKEN}?wa=wame`);
+    const { unmount } = render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    expect(openLink().getAttribute("href")).toBe("https://wa.me/furkan34");
+    unmount();
+    window.history.replaceState(null, "", `/q/${TOKEN}`);
+    render(<PublicQrView token={TOKEN} />);
+    await screen.findByText("@furkan34");
+    expect(openLink().getAttribute("href")).toBe(NAME_URL);
+  });
   it("the username URL always wins over an owner link (no wa.me URL is ever opened while a username exists)", async () => {
     getPublicQr.mockResolvedValue(base);
     render(<PublicQrView token={TOKEN} />);

@@ -99,7 +99,9 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
   useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
-  const contact = buildContactLink({ username, whatsappLink: qr.whatsappLink, message });
+  // Test switch only: /q/<token>?wa=wame tries the wa.me/<username> form. Without it the default (api.whatsapp.com) is used.
+  const style = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("wa") === "wame" ? "wame" : "api";
+  const contact = buildContactLink({ username, whatsappLink: qr.whatsappLink, message, style });
   const platform = typeof navigator === "undefined" ? "desktop" : detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
   const chatPlan = contact.url ? planLaunch(platform, contact) : null;
 

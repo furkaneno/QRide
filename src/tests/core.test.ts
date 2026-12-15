@@ -51,6 +51,11 @@ describe("contact link construction", () => {
     expect(r.kind).toBe("owner-link");
     expect(new URL(r.url!).searchParams.get("text")).toBe(message);
   });
+  it("test style 'wame' gives https://wa.me/<username>; the default stays the api.whatsapp.com URL", () => {
+    expect(usernameChatUrl("@Sureyya.Erenazra", undefined, "wame")).toBe("https://wa.me/sureyya.erenazra");
+    expect(buildContactLink({ username: "furkan34", message, style: "wame" })).toEqual({ kind: "username-link", url: "https://wa.me/furkan34" });
+    expect(buildContactLink({ username: "furkan34", message }).url).toBe(NAME_URL("furkan34"));
+  });
   it("works for any valid username: leading @ stripped, lower-cased, dots and underscores kept", () => {
     expect(usernameChatUrl("@Sureyya.Erenazra")).toBe("https://api.whatsapp.com/send/?text&username=sureyya.erenazra&type=username&app_absent=0");
     expect(usernameChatUrl("furkan3furkan")).toBe("https://api.whatsapp.com/send/?text&username=furkan3furkan&type=username&app_absent=0");

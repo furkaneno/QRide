@@ -65,3 +65,9 @@ Send yourself these two links (Notes, Telegram, anything), open them on the VISI
 2. `https://wa.me/<owner username>`  (the form WhatsApp's help page documents)
 - Opens the owner's chat: the page is fine, tell me which phone/browser fails.
 - Opens WhatsApp home / "not found": the cause is outside the page. Check (a) the VISITOR's WhatsApp is up to date and has the username feature, (b) the OWNER's username is active and has NO username key (a key blocks first contact), (c) the username is typed exactly as in WhatsApp.
+
+## iPhone opens WhatsApp but not the chat (Android works): link-style switch
+Open the QR page with a test suffix and press the green button each time:
+- `https://<your-domain>/q/<token>`          default: api.whatsapp.com/send/?text&username=…&type=username&app_absent=0
+- `https://<your-domain>/q/<token>?wa=wame`   https://wa.me/<username>
+Also check in the iPhone's own WhatsApp: New chat > search the owner's exact username. If it is not found, or asks for a username key, the problem is the owner's account setting, not the link.
