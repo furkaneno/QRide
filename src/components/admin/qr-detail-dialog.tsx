@@ -16,6 +16,8 @@ export interface Fresh { batchId: string; items: GeneratedItem[]; createdAt: Dat
 const STATUS_LABEL: Record<string, string> = { unclaimed: "Unclaimed", active: "Active", deactivated: "Deactivated", suspended: "Suspended", code_revoked: "Code revoked" };
 const TONE = { unclaimed: "unclaimed", active: "active", deactivated: "inactive", suspended: "suspended", code_revoked: "suspended" } as const;
 const date = (t: { toDate(): Date } | null | undefined) => (t ? t.toDate().toLocaleString() : "-");
+/** XXXX XXXX XXXX XXXX -> XXXX - XXXX - XXXX - XXXX (display only; the copied text keeps the printed format). */
+const prettyCode = (c: string) => c.trim().split(/\s+/).join(" - ");
 const msg = (e: unknown) => (e instanceof Error && !(e as { code?: string }).code ? e.message : friendlyError(e));
 
 export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }: {
@@ -25,7 +27,6 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
   const [loadError, setLoadError] = useState(false);
   const [status, setStatus] = useState<QrStatus>(record.status);
   const [username, setUsername] = useState("");
-  const [link, setLink] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -39,21 +40,25 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
   const ds = displayStatus(record);
   const owned = !!record.ownerId;
   const unclaimed = record.status === "unclaimed";
+  /** The code to print / copy: one just issued in this window, else the admin-only readable copy (null for QRs created before it existed). */
+  const storedCode = details?.adminCode ?? null;
+  const currentCode = issued ?? storedCode;
+  const cardCode = unclaimed ? currentCode : null; // an activated QR's card keeps its masked strip
 
   useEffect(() => {
     let alive = true;
     setDetails(null); setLoadError(false);
     getQrDetails(record).then((d) => {
       if (!alive) return;
-      setDetails(d); setUsername(d.profile?.whatsappUsername ?? ""); setLink(d.profile?.whatsappLink ?? ""); setNote(d.note);
+      setDetails(d); setUsername(d.profile?.whatsappUsername ?? ""); setNote(d.note);
     }).catch(() => alive && setLoadError(true));
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [record.token, record.ownerId, record.status]);
+  }, [record.token, record.ownerId, record.status, record.activationHash]);
   useEffect(() => { setStatus(record.status); }, [record.status]);
   useEffect(() => { setIssued(null); }, [record.token]);
   useEffect(() => { setProt(record.adminProtected === true); }, [record.adminProtected, record.token]);
-  useEffect(() => { try { setPreview(renderSticker({ url, token: record.token, ...(issued ? { code: issued } : {}) }, 6)); } catch { setPreview(null); } }, [url, record.token, issued]);
+  useEffect(() => { try { setPreview(renderSticker({ url, token: record.token, ...(cardCode ? { code: cardCode } : {}) }, 6)); } catch { setPreview(null); } }, [url, record.token, cardCode]);
 
   async function run(key: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(key);
@@ -86,15 +91,34 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
 
         {issued && (
           <div role="status" className="space-y-3 rounded-2xl border-2 border-emerald bg-mint p-4">
-            <p className="font-semibold text-forest">New activation code <span className="font-normal text-muted">(shown once)</span></p>
+            <p className="font-semibold text-forest">New activation code</p>
             <p className="text-center font-mono text-2xl font-bold tracking-wider text-forest" translate="no" aria-label="New activation code">{issued}</p>
             <div className="flex flex-wrap gap-2">
               <CopyButton text={issued} label="Copy code" doneLabel="Copied" variant="primary" />
               <Button variant="secondary" onClick={() => { try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: issued })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
             </div>
-            <p className="text-xs text-muted">Only a hash of this code is stored, so it cannot be shown again after you close this window. Copy it or download the card now.</p>
+            <p className="text-xs text-muted">This code is also kept in the admin-only section below, so you can look it up here again at any time.</p>
           </div>
         )}
+
+        {!issued && <section className="space-y-2 rounded-2xl border border-forest/10 bg-mint/40 p-4" aria-label="Activation code">
+          <h3 className="font-semibold text-forest">Activation code <span className="font-normal text-muted">(admin only)</span></h3>
+          {loadError ? (
+            <p className="text-xs text-muted">Could not load the code.</p>
+          ) : !details && !issued ? (
+            <p className="text-xs text-muted">…</p>
+          ) : currentCode ? (
+            <>
+              <p className="break-all text-center font-mono text-2xl font-bold tracking-wider text-forest" translate="no" data-testid="admin-code" aria-label="Activation code">{prettyCode(currentCode)}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <CopyButton text={currentCode} label="Copy code" doneLabel="Copied" variant="primary" size="sm" />
+                {!unclaimed && <span className="text-xs text-muted">{owned ? "Already used to activate this QR." : "This QR is not currently activated."}</span>}
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-muted">{unclaimed ? "No readable copy is stored for this QR (it was created before readable codes were kept). Issue a new code on the left to get one." : "No readable copy is stored for this QR."}</p>
+          )}
+        </section>}
 
         <div className="grid gap-5 sm:grid-cols-[170px_1fr]">
           <div className="space-y-2">
@@ -110,8 +134,10 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
             ) : (
               <Button size="sm" variant="secondary" className="w-full" onClick={() => downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token }))}><Download className="h-4 w-4" />Download card PNG</Button>
             )}
-            {!unclaimed && <p className="text-xs text-muted">Activation codes are stored only as hashes, so an activated QR&apos;s card shows a masked code area.</p>}
-            {unclaimed && !issued && <p className="text-xs text-muted">The current code is stored only as a hash and cannot be shown. Issue a new one to see it here.</p>}
+            {unclaimed && storedCode && !issued && (
+              <Button size="sm" variant="secondary" className="w-full" onClick={() => { try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: storedCode })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG (current code)</Button>
+            )}
+            {!unclaimed && <p className="text-xs text-muted">An activated QR&apos;s card shows a masked code area.</p>}
           </div>
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -128,8 +154,8 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
           <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
             <h3 className="font-semibold text-forest">WhatsApp details</h3>
             <Input label="WhatsApp username" prefix="@" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" spellCheck={false} />
-            <Input label="WhatsApp link (wa.me/…)" value={link} onChange={(e) => setLink(e.target.value)} autoCapitalize="none" spellCheck={false} />
-            <Button size="sm" loading={busy === "profile"} onClick={() => run("profile", () => adminUpdateProfile(record.token, { username, link }), "WhatsApp details saved")}>Save details</Button>
+            <p className="text-xs text-muted">Visitors are always sent to this username&apos;s chat.</p>
+            <Button size="sm" loading={busy === "profile"} onClick={() => run("profile", () => adminUpdateProfile(record.token, { username }), "WhatsApp details saved")}>Save details</Button>
           </section>
         )}
 

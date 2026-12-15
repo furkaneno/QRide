@@ -8,6 +8,7 @@ export const col = {
   auditLogs: () => collection(getDb(), "auditLogs"),
   activationCodes: () => collection(getDb(), "activationCodes"),
   adminNotes: () => collection(getDb(), "adminNotes"),
+  adminCodes: () => collection(getDb(), "adminCodes"),
 };
 
 export const ref = {
@@ -17,6 +18,7 @@ export const ref = {
   admin: (uid: string) => doc(getDb(), "admins", uid),
   code: (hash: string) => doc(getDb(), "activationCodes", hash),
   note: (token: string) => doc(getDb(), "adminNotes", token),
+  adminCode: (token: string) => doc(getDb(), "adminCodes", token),
 };
 
 /** Convert any Firebase/network error into a safe message. Raw errors are never shown to users. */

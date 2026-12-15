@@ -42,10 +42,19 @@ describe("whatsapp link validation", () => {
 describe("contact link construction", () => {
   const message = "Aracınız çıkışı kapatıyor 🚗";
   const NAME_URL = (u: string) => `https://api.whatsapp.com/send/?text&username=${u}&type=username&app_absent=0`;
-  it("uses the owner's own wa.me link first, with the message URL-encoded in ?text=", () => {
+  it("a valid username ALWAYS wins, even when the owner pasted a wa.me link", () => {
     const r = buildContactLink({ username: "furkan34", whatsappLink: "https://wa.me/furkan34", message });
+    expect(r).toEqual({ kind: "username-link", url: NAME_URL("furkan34") });
+  });
+  it("the owner's wa.me link is only a fallback when there is no usable username, with the message URL-encoded in ?text=", () => {
+    const r = buildContactLink({ username: "", whatsappLink: "https://wa.me/message/ABC123", message });
     expect(r.kind).toBe("owner-link");
     expect(new URL(r.url!).searchParams.get("text")).toBe(message);
+  });
+  it("works for any valid username: leading @ stripped, lower-cased, dots and underscores kept", () => {
+    expect(usernameChatUrl("@Sureyya.Erenazra")).toBe("https://api.whatsapp.com/send/?text&username=sureyya.erenazra&type=username&app_absent=0");
+    expect(usernameChatUrl("furkan3furkan")).toBe("https://api.whatsapp.com/send/?text&username=furkan3furkan&type=username&app_absent=0");
+    expect(usernameChatUrl("a_b.c9")).toBe("https://api.whatsapp.com/send/?text&username=a_b.c9&type=username&app_absent=0");
   });
   it("with only a username: the username chat URL in exactly the requested format, with an EMPTY text parameter", () => {
     const r = buildContactLink({ username: "@Furkan34", message });
@@ -60,7 +69,7 @@ describe("contact link construction", () => {
   it("never produces a phone based URL or a recipient-less send URL", () => {
     const r = buildContactLink({ username: "x", whatsappLink: "https://wa.me/905551234567", message: "hi" }); // "x" is not a valid username
     expect(r).toEqual({ kind: "none", url: null });
-    for (const input of [{ username: "furkan34", message }, { username: "a.b_c9", message }, { whatsappLink: "https://wa.me/furkan34", message }]) {
+    for (const input of [{ username: "furkan34", message }, { username: "a.b_c9", message }, { whatsappLink: "https://wa.me/message/ABC123", message }]) {
       const u = buildContactLink(input).url!;
       expect(u).not.toMatch(/whatsapp:\/\/send/);
       expect(u).not.toMatch(/phone=/);

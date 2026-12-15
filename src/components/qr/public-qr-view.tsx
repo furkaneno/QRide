@@ -13,7 +13,7 @@ import { openExternal, openNewTab } from "@/lib/navigate";
 import { copyText } from "@/lib/utils";
 import { cleanMessage } from "@/lib/validation";
 import { buildContactLink, displayUsername } from "@/lib/whatsapp-service";
-import { detectPlatform, homePlan, planLaunch, type LaunchPlan } from "@/lib/whatsapp-launch";
+import { detectPlatform, planLaunch } from "@/lib/whatsapp-launch";
 import type { PublicQr } from "@/types";
 import { Button, Card, linkButtonClass, Skeleton } from "@/components/ui";
 import { LangToggle } from "@/components/layout/site-chrome";
@@ -91,23 +91,19 @@ function ContactForm({ qr }: { qr: PublicQr }) {
   const [choice, setChoice] = useState<string | null>(draft.choice);
   const [custom, setCustom] = useState(draft.custom);
   const [error, setError] = useState<string | null>(null);
-  const [launched, setLaunched] = useState<{ plan: LaunchPlan } | null>(null);
   const [copyState, setCopyState] = useState<"ok" | "failed" | null>(null);
   useEffect(() => { try { sessionStorage.setItem(`qride-draft-${qr.token}`, JSON.stringify({ choice, custom })); } catch { /* storage unavailable */ } }, [qr.token, choice, custom]);
   const username = qr.whatsappUsername ?? "";
 
   const message = choice === "custom" ? cleanMessage(custom) : PRESET_MESSAGES.find((m) => m.id === choice)?.[lang] ?? "";
 
-  const hint = (kind: LaunchPlan["kind"]) => {
-    const key = copyState === "ok" ? "Ok" : copyState === "failed" ? "Fail" : "Wait";
-    const text = kind === "chat" ? t.hintChat : kind === "username" ? t[`hintUser${key}`] : t[`hintApp${key}`];
-    return text.replace("{user}", displayUsername(username));
-  };
-
   useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
-  /** `home`: skip the chat URL and just open the WhatsApp home screen (safe fallback). The message is copied in every case. */
-  async function go(home = false) {
+  /**
+   * ONE button, ONE way to open WhatsApp: the owner's username chat (see whatsapp-service.ts). The message is copied to the
+   * clipboard in the same tap because the username link carries no text.
+   */
+  async function go() {
     if (!choice) return setError(t.pickMessage);
     if (!message) return setError(t.empty);
     setError(null);
@@ -115,8 +111,7 @@ function ContactForm({ qr }: { qr: PublicQr }) {
     const copying = copyText(message);
     // 2) Launch WhatsApp straight away from the same tap so popup blockers and iOS/Android scheme rules are satisfied.
     const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
-    const plan = home ? homePlan(platform) : planLaunch(platform, buildContactLink({ username, whatsappLink: qr.whatsappLink, message }));
-    setLaunched({ plan });
+    const plan = planLaunch(platform, buildContactLink({ username, whatsappLink: qr.whatsappLink, message }));
     if (plan.newTab) {
       openNewTab(plan.url); // this page stays alive, and a popup must be opened synchronously inside the tap
     } else {
@@ -163,17 +158,6 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
       <p className="text-center text-xs text-muted">{t.note}</p>
 
-      {launched && (
-        <Card className="space-y-3 !p-4">
-          <p className="text-sm text-ink">{hint(launched.plan.kind)}</p>
-          <p className="flex items-center gap-2 border-t border-forest/10 pt-3 text-sm font-medium text-forest"><AlertTriangle className="h-4 w-4 text-amber-600" />{t.fallbackTitle}</p>
-          <div className={cn("grid gap-2", launched.plan.kind === "home" ? "grid-cols-1" : "grid-cols-2")}>
-            <Button variant="ghost" size="sm" onClick={() => go()}>{t.retry}</Button>
-            {launched.plan.kind !== "home" && <Button variant="ghost" size="sm" onClick={() => go(true)}>{t.openHome}</Button>}
-          </div>
-        </Card>
-      )}
-
       <div className="flex gap-2.5 rounded-xl bg-white/70 p-3 text-xs leading-relaxed text-muted ring-1 ring-forest/10">
         <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-emerald" /><p>{t.privacyNote}</p>
       </div>
@@ -183,7 +167,7 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         {copyState && (
           <p role="status" className={cn("flex items-center gap-1.5 text-sm font-medium", copyState === "ok" ? "text-emerald" : "text-amber-800")}>
-            {copyState === "ok" ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{copyState === "ok" ? t.copiedNotice : t.copyFailedNotice}
+            {copyState === "ok" ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}<span>{copyState === "ok" ? t.copiedNotice : t.copyFailedNotice}</span>
           </p>
         )}
         <div className="grid grid-cols-2 gap-2">

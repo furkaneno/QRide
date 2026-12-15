@@ -7,10 +7,11 @@ import userEvent from "@testing-library/user-event";
 const auth = { user: null as null | { uid: string; email: string; displayName: string }, loading: false };
 const getPublicQr = vi.fn();
 const claimQr = vi.fn();
+const isOwnedBy = vi.fn();
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ ...auth, isAdmin: false }) }));
 vi.mock("@/lib/firebase", () => ({ isFirebaseConfigured: true, missingFirebaseKeys: [] }));
 vi.mock("@/lib/firebase-auth", () => ({ signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn(), resetPassword: vi.fn() }));
-vi.mock("@/lib/qr-service", () => ({ getPublicQr: (t: string) => getPublicQr(t), ensureUserDoc: vi.fn(async () => undefined) }));
+vi.mock("@/lib/qr-service", () => ({ getPublicQr: (t: string) => getPublicQr(t), isOwnedBy: (t: string, u: string) => isOwnedBy(t, u), ensureUserDoc: vi.fn(async () => undefined) }));
 vi.mock("@/lib/activation-service", async (orig) => ({ ...(await orig<typeof import("@/lib/activation-service")>()), claimQr: (a: unknown) => claimQr(a) }));
 
 import ActivatePage from "@/app/activate/[token]/page";
@@ -24,27 +25,32 @@ async function mount() {
   return result;
 }
 
-beforeEach(() => { auth.user = null; auth.loading = false; getPublicQr.mockReset(); claimQr.mockReset(); localStorage.clear(); window.history.replaceState(null, "", `/activate/${TOKEN}`); });
+beforeEach(() => { auth.user = null; auth.loading = false; getPublicQr.mockReset(); claimQr.mockReset(); isOwnedBy.mockReset(); isOwnedBy.mockResolvedValue(false); localStorage.clear(); window.history.replaceState(null, "", `/activate/${TOKEN}`); });
 afterEach(cleanup);
 
 describe("activation page", () => {
   it("signed out: account creation is inline on this page (no redirect link), starting on 'Create account'", async () => {
     getPublicQr.mockResolvedValue({ status: "unclaimed" });
     const { container } = await mount();
-    expect(await screen.findByRole("heading", { name: /set up my qr/i })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /activate your qr/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /create account/i }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByLabelText(/^name$/i)).toBeTruthy();
+    expect(screen.getByLabelText(/^full name$/i)).toBeTruthy();
     expect(screen.getByLabelText(/^email$/i)).toBeTruthy();
     expect(container.querySelector('a[href^="/login"]')).toBeNull();
     await userEvent.setup().click(screen.getByRole("tab", { name: /log in/i }));
-    expect(screen.queryByLabelText(/^name$/i)).toBeNull();
+    expect(screen.queryByLabelText(/^full name$/i)).toBeNull();
   });
-  it("shows the Turkish 'QR'ımı Tanımla' flow for Turkish visitors", async () => {
+  it("Turkish step 1 uses natural wording: 'Ad Soyad', 'Hesap Oluştur', no machine-translation leftovers ('Reklam')", async () => {
     localStorage.setItem("qride-lang", "tr");
     getPublicQr.mockResolvedValue({ status: "unclaimed" });
-    await mount();
-    expect(await screen.findByRole("heading", { name: /QR'ımı Tanımla/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /hesap oluştur/i })).toBeTruthy();
+    const { container } = await mount();
+    expect(await screen.findByRole("heading", { name: "QR'ınızı Aktifleştirin" })).toBeTruthy();
+    expect(screen.getByText("WhatsApp kullanıcı adınızı QR kodunuza bağlayın; insanlar telefon numaranızı görmeden size mesaj gönderebilsin.")).toBeTruthy();
+    expect(screen.getByText("Ücretsiz hesap oluşturun veya giriş yapın.")).toBeTruthy();
+    expect(screen.getByLabelText("Ad Soyad")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Hesap Oluştur" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hesap Oluştur" })).toBeTruthy();
+    expect(container.textContent).not.toMatch(/Reklam|Tanıtın|boyutuna|birleştirme|izliyorsunuz/);
   });
   it("signed in: prefills the code from ?code= in 4-4-4-4 form, scrubs it from the URL, and completes in one flow", async () => {
     auth.user = { uid: "u1", email: "a@b.co", displayName: "Ayşe" };
@@ -73,7 +79,7 @@ describe("activation page", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText(/aktivasyon kodu/i), "abcdefghjkmnpqrs");
     await user.type(screen.getByLabelText(/kullanıcı adı/i), "furkan34");
-    await user.click(screen.getByRole("button", { name: /QR'ı Etkinleştir/ }));
+    await user.click(screen.getByRole("button", { name: "QR'ı Aktifleştir" }));
     expect(await screen.findByText(/QR'ınız hazır, güvenle kullanabilirsiniz/)).toBeTruthy();
   });
   it("typing a code with spaces, dashes and lower case is normalised as you type, capped at 16 characters", async () => {
@@ -124,13 +130,66 @@ describe("activation page", () => {
   it("an unclaimed QR never shows the 'already active' card", async () => {
     getPublicQr.mockResolvedValue({ status: "unclaimed" });
     await mount();
-    await screen.findByRole("heading", { name: /set up my qr/i });
+    await screen.findByRole("heading", { name: /activate your qr/i });
     expect(screen.queryByText(/already active/i)).toBeNull();
   });
   it("tolerates a lower-cased token in the activation link", async () => {
     getPublicQr.mockResolvedValue({ status: "unclaimed" });
     await act(async () => { render(<LangProvider><Suspense fallback={null}><ActivatePage params={Promise.resolve({ token: TOKEN.toLowerCase() })} /></Suspense></LangProvider>); });
-    await screen.findByRole("heading", { name: /set up my qr/i });
+    await screen.findByRole("heading", { name: /activate your qr/i });
     expect(getPublicQr).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it("reload right after activating: the QR's OWNER sees 'Your QR is active', never 'already active'", async () => {
+    auth.user = { uid: "u1", email: "a@b.co", displayName: "x" };
+    getPublicQr.mockResolvedValue({ status: "active" });
+    isOwnedBy.mockResolvedValue(true);
+    await mount();
+    expect(await screen.findByRole("heading", { name: /your qr is active/i })).toBeTruthy();
+    expect(screen.queryByText(/already active/i)).toBeNull();
+    expect(isOwnedBy).toHaveBeenCalledWith(TOKEN, "u1");
+    expect(screen.getByRole("link", { name: /open dashboard/i }).getAttribute("href")).toBe("/dashboard");
+  });
+  it("a signed-in stranger on an active QR still sees 'already active' (and never the ready card)", async () => {
+    auth.user = { uid: "u2", email: "x@y.co", displayName: "x" };
+    getPublicQr.mockResolvedValue({ status: "active" });
+    isOwnedBy.mockResolvedValue(false);
+    await mount();
+    expect(await screen.findByRole("heading", { name: /already active/i })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /your qr is active/i })).toBeNull();
+  });
+  it("while ownership is being checked the 'already active' card does not flash", async () => {
+    auth.user = { uid: "u1", email: "a@b.co", displayName: "x" };
+    getPublicQr.mockResolvedValue({ status: "active" });
+    let resolve: (v: boolean) => void = () => undefined;
+    isOwnedBy.mockImplementation(() => new Promise<boolean>((r) => { resolve = r; }));
+    await mount();
+    await waitFor(() => expect(isOwnedBy).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: /already active/i })).toBeNull();
+    await act(async () => { resolve(true); });
+    expect(await screen.findByRole("heading", { name: /your qr is active/i })).toBeTruthy();
+  });
+  it("after a successful claim the page stays on the ready card (no transfer wording, no 'already active') even when the status was loaded as unclaimed", async () => {
+    auth.user = { uid: "u1", email: "a@b.co", displayName: "x" };
+    getPublicQr.mockResolvedValue({ status: "unclaimed" });
+    claimQr.mockResolvedValue(undefined);
+    isOwnedBy.mockResolvedValue(true);
+    await mount();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/activation code/i), "abcdefghjkmnpqrs");
+    await user.type(screen.getByLabelText(/whatsapp username/i), "furkan34");
+    await user.click(screen.getByRole("button", { name: /^activate qr$/i }));
+    expect(await screen.findByRole("heading", { name: /your qr is ready/i })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/already active/i)).toBeNull();
+    expect(screen.queryByRole("heading", { name: /claim this transferred qr/i })).toBeNull();
+    expect(screen.getByRole("heading", { name: /your qr is ready/i })).toBeTruthy();
+  });
+  it("the profile form no longer asks for a wa.me link (the username is the only route)", async () => {
+    auth.user = { uid: "u1", email: "a@b.co", displayName: "x" };
+    getPublicQr.mockResolvedValue({ status: "unclaimed" });
+    await mount();
+    await screen.findByLabelText(/whatsapp username/i);
+    expect(screen.queryByLabelText(/communication link|wa\.me/i)).toBeNull();
   });
 });

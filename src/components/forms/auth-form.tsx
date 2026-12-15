@@ -15,8 +15,8 @@ const formSchema = loginSchema.extend({ displayName: z.string().trim().max(60).o
 type Form = z.infer<typeof formSchema>;
 
 const T = {
-  en: { login: "Log in", register: "Create account", name: "Name", email: "Email", password: "Password", forgot: "Forgot password?", needEmail: "Enter your email first.", resetSent: "If the account exists, a reset email is on its way.", needName: "Enter your name.", note: "Your email is used only to sign in. We never ask for your phone number." },
-  tr: { login: "Giriş yap", register: "Hesap oluştur", name: "Ad", email: "E-posta", password: "Şifre", forgot: "Şifremi unuttum", needEmail: "Önce e-posta adresinizi yazın.", resetSent: "Hesap varsa, şifre sıfırlama e-postası gönderildi.", needName: "Adınızı yazın.", note: "E-postanız yalnızca giriş için kullanılır. Telefon numaranızı asla istemeyiz." },
+  en: { login: "Log in", register: "Create account", name: "Full name", email: "Email", password: "Password", forgot: "Forgot password?", needEmail: "Enter your email first.", resetSent: "If the account exists, a reset email is on its way.", needName: "Enter your full name.", note: "Your email is used only to sign in. We never ask for your phone number." },
+  tr: { login: "Giriş Yap", register: "Hesap Oluştur", name: "Ad Soyad", email: "E-posta", password: "Şifre", forgot: "Şifremi unuttum", needEmail: "Önce e-posta adresinizi yazın.", resetSent: "Bu e-posta ile kayıtlı bir hesap varsa, şifre sıfırlama bağlantısı gönderildi.", needName: "Adınızı ve soyadınızı yazın.", note: "E-posta adresiniz yalnızca giriş için kullanılır. Telefon numaranızı asla istemeyiz." },
 } as const;
 
 /** Log in / create account without leaving the current page. Auth state updates through AuthProvider. */

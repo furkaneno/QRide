@@ -41,7 +41,7 @@ beforeEach(() => {
   Object.values(svc).forEach((f) => typeof f === "function" && "mockClear" in f && (f as ReturnType<typeof vi.fn>).mockClear());
   Object.values(ui).forEach((f) => f.mockClear()); toast.error.mockClear(); toast.success.mockClear();
   svc.listQrs.mockResolvedValue(Object.values(R)); svc.listAllQrs.mockResolvedValue(Object.values(R));
-  svc.getQrDetails.mockResolvedValue({ profile: { whatsappUsername: "furkan34", whatsappLink: "https://wa.me/furkan34" }, owner: { uid: "u1", email: "can@example.com", displayName: "Can" }, note: "called on Monday" });
+  svc.getQrDetails.mockResolvedValue({ profile: { whatsappUsername: "furkan34", whatsappLink: "https://wa.me/furkan34" }, owner: { uid: "u1", email: "can@example.com", displayName: "Can" }, note: "called on Monday", adminCode: null });
   svc.reissueActivationCodes.mockImplementation(async (rs: { token: string }[]) => rs.map((r, i) => ({ token: r.token, code: `AAAA BBBB CCCC DDD${i}` })));
   svc.adminResetToUnclaimed.mockResolvedValue("ZZZZ YYYY XXXX WWWW");
   svc.checkRules.mockResolvedValue([]);
@@ -102,7 +102,7 @@ describe("inventory: details / edit", () => {
     await waitFor(() => expect(svc.adminSetStatus).toHaveBeenCalledWith("C5Z8PQRSTUVW", "suspended", "admin1"));
     await user.clear(within(dlg).getByLabelText("WhatsApp username")); await user.type(within(dlg).getByLabelText("WhatsApp username"), "newname");
     await user.click(within(dlg).getByRole("button", { name: /save details/i }));
-    await waitFor(() => expect(svc.adminUpdateProfile).toHaveBeenCalledWith("C5Z8PQRSTUVW", { username: "newname", link: "https://wa.me/furkan34" }));
+    await waitFor(() => expect(svc.adminUpdateProfile).toHaveBeenCalledWith("C5Z8PQRSTUVW", { username: "newname" }));
     expect(within(dlg).getByLabelText(/^note$/i)).toHaveProperty("value", "called on Monday");
     await user.click(within(dlg).getByRole("button", { name: /save note/i }));
     await waitFor(() => expect(svc.saveAdminNote).toHaveBeenCalledWith("C5Z8PQRSTUVW", "called on Monday", "admin1"));
@@ -143,7 +143,41 @@ describe("inventory: details / edit", () => {
     expect(ui.downloadDataUrl).toHaveBeenCalledWith("qride-card-UNYCSBAQPL94.png", expect.any(String));
     expect(within(dlg).getByLabelText("New activation code").textContent).toBe("AAAA BBBB CCCC DDD0");
     expect(within(dlg).getByRole("button", { name: /copy code/i })).toBeTruthy();
-    expect(within(dlg).getByText(/only a hash of this code is stored/i)).toBeTruthy();
+    expect(within(dlg).getByText(/also kept in the admin-only section/i)).toBeTruthy();
+  });
+  it("an UNCLAIMED QR shows its current activation code as XXXX - XXXX - XXXX - XXXX with a one-click copy, WITHOUT issuing a new code", async () => {
+    svc.getQrDetails.mockResolvedValue({ profile: null, owner: null, note: "", adminCode: "ABCD EFGH JKMN PQRS" });
+    await open();
+    await userEvent.setup().click(within(rowOf("#UNYCSBAQPL94")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect((await within(dlg).findByTestId("admin-code")).textContent).toBe("ABCD - EFGH - JKMN - PQRS");
+    expect(within(dlg).getByRole("button", { name: /^copy code$/i })).toBeTruthy();
+    expect(within(dlg).getByRole("button", { name: /download card png \(current code\)/i })).toBeTruthy();
+    expect(within(dlg).queryByText(/stored only as a hash|cannot be shown/i)).toBeNull();
+    expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
+  });
+  it("an unclaimed QR created before readable codes existed explains how to get one (no fake code, no mask)", async () => {
+    svc.getQrDetails.mockResolvedValue({ profile: null, owner: null, note: "", adminCode: null });
+    await open();
+    await userEvent.setup().click(within(rowOf("#UNYCSBAQPL94")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByText(/no readable copy is stored for this qr/i)).toBeTruthy();
+    expect(within(dlg).queryByTestId("admin-code")).toBeNull();
+    expect(within(dlg).queryByText(/\*\*\*\*|•••• ••••/)).toBeNull();
+  });
+  it("an ACTIVATED QR also shows its (already used) code to the admin", async () => {
+    svc.getQrDetails.mockResolvedValue({ profile: { whatsappUsername: "furkan34", whatsappLink: null }, owner: { uid: "u1", email: "can@example.com", displayName: "Can" }, note: "", adminCode: "ABCD EFGH JKMN PQRS" });
+    await open();
+    await userEvent.setup().click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect((await within(dlg).findByTestId("admin-code")).textContent).toBe("ABCD - EFGH - JKMN - PQRS");
+    expect(within(dlg).getByText(/already used to activate/i)).toBeTruthy();
+  });
+  it("the WhatsApp section has no wa.me link field any more", async () => {
+    await open();
+    await userEvent.setup().click(within(rowOf("#C5Z8PQRSTUVW")).getByRole("button", { name: /details/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).queryByLabelText(/whatsapp link/i)).toBeNull();
   });
   it("an activated QR has no 'new code' option but can download its (masked) card", async () => {
     await open();

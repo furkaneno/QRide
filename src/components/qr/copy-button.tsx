@@ -8,7 +8,7 @@ export function CopyButton({ text, label, doneLabel = "Copied", variant = "secon
   const [done, setDone] = useState(false);
   return (
     <Button variant={variant} size={size} className={className} disabled={disabled} onClick={async () => { if (await copyText(text)) { setDone(true); setTimeout(() => setDone(false), 1800); } }}>
-      {done ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{done ? doneLabel : label}
+      {done ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}<span>{done ? doneLabel : label}</span>
     </Button>
   );
 }

@@ -2,10 +2,10 @@ import type { ContactResolution } from "./whatsapp-service";
 
 /**
  * How "Open WhatsApp" leaves the page. Pure planning (testable); the click handler executes the plan.
- *  - chat:     the owner's own wa.me link, message pre-filled via ?text=
- *  - username: https://api.whatsapp.com/send/?text&username=…&type=username (message is only on the clipboard)
- *  - home:     last resort / "didn't open?" button: the WhatsApp home screen. Never a recipient-less send URL.
- * None of this has been exercised on real devices yet (see docs/DEVICE_TESTING.md).
+ *  - username: https://api.whatsapp.com/send/?text&username=…&type=username&app_absent=0 (message is on the clipboard). Always preferred.
+ *  - chat:     only when there is no usable username: the owner's own wa.me link, message pre-filled via ?text=
+ *  - home:     last resort when no chat URL exists at all: the WhatsApp home screen. Never a recipient-less send URL.
+ * There is exactly ONE button on the visitor page; it uses this plan. (See docs/DEVICE_TESTING.md.)
  */
 export type Platform = "ios" | "android" | "desktop";
 export const WHATSAPP_SITE = "https://www.whatsapp.com/";

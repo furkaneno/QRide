@@ -1,4 +1,15 @@
-# Deploy notes (release r5-admin-delete)
+# Deploy notes (release r6)
+
+## r6: what to do
+1. Deploy the website (Vercel) as usual. `NEXT_PUBLIC_SITE_URL` stays `https://qride-live.vercel.app`.
+2. **Republish `firestore.rules`** (Firebase console > Firestore > Rules, paste everything, Publish). Line 3 must read `// RULES RELEASE: r6-admin-codes`. New: admin-only collection `adminCodes/{token}`. Without it, generating or issuing codes fails with a permission error, because those batches now also write the readable code copy.
+3. Open `/admin/inventory` > **Check Firestore rules**: it must say OK (it now also probes `adminCodes`).
+4. QRs created before r6 have no readable code copy. For the ones you still need, open Details / Edit > issue a new code once (the old code stops working).
+5. Hard-refresh phones once (or wait for the new deploy) so nobody keeps the old page that triggered translation.
+
+---
+
+# Earlier release: r5-admin-delete
 
 ## 1. Publish `firestore.rules`  (REQUIRED: without it, deleting QRs fails with "You don't have permission to do that")
 

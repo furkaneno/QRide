@@ -8,7 +8,15 @@ import { validateUsername, validateWhatsappLink } from "./validation";
 
 export interface GeneratedItem { token: string; code: string }
 
-/** Create unclaimed QR records + one-time activation codes. Plain codes are returned ONCE and never stored. */
+/**
+ * Admin-only readable copy of a QR's activation code: collection `adminCodes/{token}`, readable and writable ONLY under
+ * isAdmin() (see firestore.rules). It is never exposed to owners or visitors. `hash` ties the copy to the code the QR
+ * currently expects, so a stale copy is never shown.
+ */
+const putAdminCode = (batch: ReturnType<typeof writeBatch>, token: string, code: string, hash: string, adminUid: string) =>
+  batch.set(ref.adminCode(token), { code, hash, updatedAt: serverTimestamp(), updatedBy: adminUid });
+
+/** Create unclaimed QR records + one-time activation codes. The plain code is returned for printing and kept in the admin-only `adminCodes` copy. */
 export async function generateBatch(count: number, adminUid: string): Promise<{ batchId: string; items: GeneratedItem[] }> {
   if (![1, 10, 50, 100].includes(count)) throw new Error("Unsupported batch size.");
   const batchId = `b_${Date.now().toString(36)}`;
@@ -22,6 +30,7 @@ export async function generateBatch(count: number, adminUid: string): Promise<{ 
     batch.set(ref.qr(token), { token, ownerId: null, status: "unclaimed", activationHash: hash, batchId, pendingTransferHash: null, createdAt: serverTimestamp(), activatedAt: null, updatedAt: serverTimestamp() });
     batch.set(ref.publicQr(token), { status: "unclaimed", whatsappUsername: null, whatsappLink: null, displayName: null, vehicleNickname: null, description: null, updatedAt: serverTimestamp() });
     batch.set(ref.code(hash), { kind: "activation", qrToken: token, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: adminUid });
+    putAdminCode(batch, token, code, hash, adminUid);
   }
   await batch.commit();
   void addDoc(col.auditLogs(), { action: "batch_generated", qrToken: batchId, actorId: adminUid, createdAt: serverTimestamp() }).catch(() => undefined);
@@ -64,6 +73,9 @@ export async function revokeActivationCode(token: string, oldHash: string | null
     code = generateActivationCode();
     newHash = await hashCode(code);
     batch.set(ref.code(newHash), { kind: "activation", qrToken: token, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: adminUid });
+    putAdminCode(batch, token, code, newHash, adminUid);
+  } else {
+    batch.delete(ref.adminCode(token)); // a revoked code has no readable copy any more
   }
   batch.update(ref.qr(token), { activationHash: newHash, codeRevoked: !reissue, updatedAt: serverTimestamp() });
   await batch.commit();
@@ -82,7 +94,7 @@ const audit = (action: string, qrToken: string, adminUid: string) =>
  */
 export async function reissueActivationCodes(records: QrRecord[], adminUid: string): Promise<GeneratedItem[]> {
   const out: GeneratedItem[] = [];
-  for (const part of chunk(records.filter((r) => r.status === "unclaimed"), 150)) {
+  for (const part of chunk(records.filter((r) => r.status === "unclaimed"), 100)) { // 4 writes per QR, Firestore allows 500 per batch
     const batch = writeBatch(ref.qr("x").firestore);
     for (const r of part) {
       const code = generateActivationCode();
@@ -90,6 +102,7 @@ export async function reissueActivationCodes(records: QrRecord[], adminUid: stri
       if (r.activationHash) batch.set(ref.code(r.activationHash), { revoked: true, revokedAt: serverTimestamp() }, { merge: true });
       batch.set(ref.code(hash), { kind: "activation", qrToken: r.token, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: adminUid });
       batch.update(ref.qr(r.token), { activationHash: hash, codeRevoked: false, updatedAt: serverTimestamp() });
+      putAdminCode(batch, r.token, code, hash, adminUid);
       out.push({ token: r.token, code });
     }
     await batch.commit();
@@ -109,6 +122,7 @@ export async function adminResetToUnclaimed(r: QrRecord, adminUid: string): Prom
   for (const h of [r.activationHash, r.pendingTransferHash]) if (h) batch.set(ref.code(h), { revoked: true, revokedAt: serverTimestamp() }, { merge: true });
   batch.set(ref.code(hash), { kind: "activation", qrToken: r.token, used: false, revoked: false, createdAt: serverTimestamp(), expiresAt: null, createdBy: adminUid });
   batch.update(ref.qr(r.token), { ownerId: null, status: "unclaimed", activatedAt: null, pendingTransferHash: null, claimedWithHash: null, activationHash: hash, codeRevoked: false, updatedAt: serverTimestamp() });
+  putAdminCode(batch, r.token, code, hash, adminUid);
   batch.set(ref.publicQr(r.token), { status: "unclaimed", whatsappUsername: null, whatsappLink: null, displayName: null, vehicleNickname: null, description: null, updatedAt: serverTimestamp() });
   await batch.commit();
   audit("qr_reset_unclaimed", r.token, adminUid);
@@ -116,31 +130,40 @@ export async function adminResetToUnclaimed(r: QrRecord, adminUid: string): Prom
 }
 
 /** Admin edit of the WhatsApp details of an owned QR. Same validation as owners get. */
-export async function adminUpdateProfile(token: string, input: { username: string; link: string }) {
+export async function adminUpdateProfile(token: string, input: { username: string; link?: string }) {
   const u = validateUsername(input.username);
   if (!u.ok) throw new Error(u.error);
-  const l = validateWhatsappLink(input.link);
-  if (!l.ok) throw new Error(l.error);
+  const fields: Record<string, unknown> = { whatsappUsername: u.value, updatedAt: serverTimestamp() };
+  if (input.link !== undefined) { // the visitor button always uses the username; a stored wa.me link is only edited when supplied
+    const l = validateWhatsappLink(input.link);
+    if (!l.ok) throw new Error(l.error);
+    fields.whatsappLink = l.value;
+  }
   const batch = writeBatch(ref.qr(token).firestore);
-  batch.update(ref.publicQr(token), { whatsappUsername: u.value, whatsappLink: l.value, updatedAt: serverTimestamp() });
+  batch.update(ref.publicQr(token), fields);
   batch.update(ref.qr(token), { updatedAt: serverTimestamp() });
   await batch.commit();
 }
 
-export interface QrDetails { profile: PublicQr | null; owner: { uid: string; email: string; displayName: string } | null; note: string }
+export interface QrDetails { profile: PublicQr | null; owner: { uid: string; email: string; displayName: string } | null; note: string; /** The readable activation code kept for admins, or null when no matching copy exists. */ adminCode: string | null }
 
 /** Everything the detail dialog shows. The note lives in an admin-only collection so owners can never read it. */
 export async function getQrDetails(r: QrRecord): Promise<QrDetails> {
-  const [profile, ownerSnap, noteSnap] = await Promise.all([
+  const [profile, ownerSnap, noteSnap, codeSnap] = await Promise.all([
     getPublicQr(r.token),
     r.ownerId ? getDoc(ref.user(r.ownerId)).catch(() => null) : Promise.resolve(null),
     getDoc(ref.note(r.token)).catch(() => null),
+    getDoc(ref.adminCode(r.token)).catch(() => null),
   ]);
+  const c = codeSnap?.exists() ? (codeSnap.data() as { code?: unknown; hash?: unknown }) : null;
+  // Only show the copy when it belongs to the code the QR currently expects (never a stale or revoked one).
+  const adminCode = c && typeof c.code === "string" && c.hash === r.activationHash ? c.code : null;
   const o = ownerSnap?.exists() ? (ownerSnap.data() as { email?: string; displayName?: string }) : null;
   return {
     profile,
     owner: r.ownerId ? { uid: r.ownerId, email: o?.email ?? "", displayName: o?.displayName ?? "" } : null,
     note: noteSnap?.exists() ? String((noteSnap.data() as { note?: string }).note ?? "") : "",
+    adminCode,
   };
 }
 
@@ -165,7 +188,7 @@ export async function deleteQrs(records: Deletable[], adminUid: string, onProgre
     for (const r of part) for (const h of [r.activationHash, r.pendingTransferHash, r.claimedWithHash]) if (h) codeIds.add(h);
     const batch = writeBatch(ref.qr("x").firestore);
     codeIds.forEach((id) => batch.delete(ref.code(id)));
-    for (const r of part) { batch.delete(ref.qr(r.token)); batch.delete(ref.publicQr(r.token)); batch.delete(ref.note(r.token)); }
+    for (const r of part) { batch.delete(ref.qr(r.token)); batch.delete(ref.publicQr(r.token)); batch.delete(ref.note(r.token)); batch.delete(ref.adminCode(r.token)); }
     await batch.commit();
     done += part.length;
     onProgress?.(done);
@@ -199,9 +222,9 @@ export async function setProtected(token: string, value: boolean, adminUid: stri
   audit(value ? "qr_protected" : "qr_unprotected", token, adminUid);
 }
 
-/** After a FULL wipe: remove any activation-code / note documents that no QR points at any more. */
+/** After a FULL wipe: remove any activation-code / note / admin-code documents that no QR points at any more. */
 export async function sweepLeftovers() {
-  for (const getCol of [col.activationCodes, col.adminNotes]) {
+  for (const getCol of [col.activationCodes, col.adminNotes, col.adminCodes]) {
     for (let guard = 0; guard < 2000; guard++) {
       const left = await getDocs(query(getCol(), limit(400)));
       if (left.docs.length === 0) break;
@@ -238,6 +261,7 @@ export async function checkRules(): Promise<string[]> {
     ["delete publicQr", () => deleteDoc(ref.publicQr(probe))],
     ["delete activationCodes", () => deleteDoc(ref.code(probe))],
     ["write adminNotes", async () => { await setDoc(ref.note(probe), { note: "", updatedAt: serverTimestamp(), updatedBy: "probe" }); await deleteDoc(ref.note(probe)); }],
+    ["write adminCodes", async () => { await setDoc(ref.adminCode(probe), { code: "", hash: "", updatedAt: serverTimestamp(), updatedBy: "probe" }); await deleteDoc(ref.adminCode(probe)); }],
   ];
   const failed: string[] = [];
   for (const [name, fn] of tries) {

@@ -12,14 +12,17 @@ export const metadata: Metadata = {
   description: "A QR tag for your windshield. People contact you through WhatsApp without ever seeing your phone number.",
   metadataBase: new URL(SITE.url),
   robots: { index: true, follow: true },
+  // The app has its own EN / TR switch. Browser auto-translation (Chrome / Google Translate) treated the Turkish text as
+  // English ("Ad" -> "Reklam", "Hesap oluştur" -> "Hesap") and its DOM rewriting made React crash on button clicks.
+  other: { google: "notranslate" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#123C32" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body>
+    <html lang="en" translate="no" suppressHydrationWarning className={`notranslate ${GeistSans.variable} ${GeistMono.variable}`}>
+      <body className="notranslate">
         <LangProvider>
           <AuthProvider>{children}</AuthProvider>
         </LangProvider>

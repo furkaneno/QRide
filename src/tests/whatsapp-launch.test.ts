@@ -18,14 +18,18 @@ describe("platform detection", () => {
 });
 
 describe("launch plan", () => {
-  const owner = buildContactLink({ username: "furkan34", whatsappLink: "https://wa.me/furkan34", message: "hi" });
+  const owner = buildContactLink({ username: "", whatsappLink: "https://wa.me/message/ABC123", message: "hi" });
+  const both = buildContactLink({ username: "furkan34", whatsappLink: "https://wa.me/furkan34", message: "hi" });
   const byName = buildContactLink({ username: "furkan34", message: "hi" });
   const none = buildContactLink({ message: "hi" });
 
-  it("owner's wa.me link -> that chat on every platform; only desktop uses a new tab", () => {
+  it("owner link is only used when there is no username -> that chat on every platform; only desktop uses a new tab", () => {
     expect(planLaunch("ios", owner)).toEqual({ kind: "chat", url: owner.url, newTab: false });
     expect(planLaunch("android", owner)).toEqual({ kind: "chat", url: owner.url, newTab: false });
     expect(planLaunch("desktop", owner)).toEqual({ kind: "chat", url: owner.url, newTab: true });
+  });
+  it("username AND owner link on file -> the username chat URL (never the wa.me link)", () => {
+    for (const p of ["ios", "android", "desktop"] as const) expect(planLaunch(p, both).url).toBe("https://api.whatsapp.com/send/?text&username=furkan34&type=username&app_absent=0");
   });
   it("username only -> the username chat URL (https, so iOS/Android universal links can hand it to the app)", () => {
     for (const p of ["ios", "android", "desktop"] as const) {

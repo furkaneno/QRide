@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// RULES RELEASE: r5-admin-delete  (after publishing, this exact line must be visible in Firebase console > Firestore > Rules)
+// RULES RELEASE: r6-admin-codes  (after publishing, this exact line must be visible in Firebase console > Firestore > Rules)
 
 // QRide security model
 //  - publicQr/{token}  : the ONLY data a visitor can read (username, link, optional profile). Get by token only, no listing.
@@ -8,8 +8,10 @@ rules_version = '2';
 //  - activationCodes/{sha256(code)} : one-time activation / transfer codes. Never readable by clients except admins;
 //                        rules read them internally to verify a claim.
 //  - adminNotes/{token}: private admin notes. Admin-only.
+//  - adminCodes/{token}: readable copy of the QR's current activation code so an admin can see it in Details / Edit.
+//                        Readable and writable ONLY under isAdmin(); never exposed to owners or visitors.
 //  - admins/{uid}      : created by hand in the Firebase console. Clients can never write it.
-//  Admins (a document in /admins/<uid>) may delete qrCodes, publicQr, activationCodes and adminNotes.
+//  Admins (a document in /admins/<uid>) may delete qrCodes, publicQr, activationCodes, adminNotes and adminCodes.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -112,6 +114,11 @@ service cloud.firestore {
 
     // ---------- admin-only notes about a QR (owners can never read these) ----------
     match /adminNotes/{token} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- admin-only readable copy of each QR's activation code (owners and visitors can never read or write it) ----------
+    match /adminCodes/{token} {
       allow read, write: if isAdmin();
     }
 

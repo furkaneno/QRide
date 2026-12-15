@@ -115,7 +115,7 @@ export default function Inventory() {
   }
   const withCodes = (f: Fresh): StickerInput[] => f.items.map((i) => ({ url: qrUrl(i.token), token: i.token, code: i.code }));
 
-  // ---- PDF / print of a number range (or the selected rows). Codes are stored only as hashes, so unclaimed QRs get NEW codes.
+  // ---- PDF / print of a number range (or the selected rows). Unclaimed QRs get NEW codes (the old ones are revoked).
   function openSheet(mode: "pdf" | "print") {
     setAck(false);
     setScope(sel.size > 0 ? "selected" : "range");
@@ -176,14 +176,14 @@ export default function Inventory() {
     try {
       const bad = await checkRules();
       setRulesProblem(bad.length ? bad : null);
-      if (bad.length) toast.error("Some actions are blocked by the published rules."); else toast.success("Firestore rules OK: delete and notes are allowed.");
+      if (bad.length) toast.error("Some actions are blocked by the published rules."); else toast.success("Firestore rules OK: delete, notes and activation-code copies are allowed.");
     } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
   }
 
   return (
     <>
       <div className="no-print space-y-6">
-        <div><h1 className="text-2xl font-semibold tracking-tight text-forest">QR inventory</h1><p className="text-sm text-muted">Generate cards, then download the PDF and activation-code file immediately. Codes are stored only as hashes and can&apos;t be shown again.</p></div>
+        <div><h1 className="text-2xl font-semibold tracking-tight text-forest">QR inventory</h1><p className="text-sm text-muted">Generate cards, then download the PDF and activation-code file. Each code is also kept in an admin-only copy: open Details / Edit on any QR to see and copy it.</p></div>
         <BaseUrlNotice />
         {rulesProblem && (
           <div role="alert" className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
@@ -213,7 +213,7 @@ export default function Inventory() {
             <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={() => openSheet("print")}><Printer className="h-4 w-4" />Print sheet</Button>
           </div>
         </div>
-        <p className="-mt-3 text-xs text-muted">No. is the running number in creation order (oldest = 1). PDF and print let you choose a number range. Each printed QR gets a NEW activation code for its tear-off strip, because existing codes are stored only as hashes.</p>
+        <p className="-mt-3 text-xs text-muted">No. is the running number in creation order (oldest = 1). PDF and print let you choose a number range. Each printed QR gets a NEW activation code for its tear-off strip. The new code is saved in the admin-only copy and shown in Details / Edit.</p>
 
         {sel.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest px-4 py-2.5 text-sm text-white" role="status">
@@ -289,7 +289,7 @@ export default function Inventory() {
                 ))}
               </ul>
             )}
-            <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Activation codes exist only on this screen: they are stored as hashes and can&apos;t be shown again. Keep printed cards private until the owner tears off the code strip.</p>
+            <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Download them now. The codes are also kept in the admin-only section of Details / Edit. Keep printed cards private until the owner tears off the code strip.</p>
             <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qride-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download card PDF ({Math.ceil(fresh.items.length / PER_PAGE)} page{fresh.items.length > PER_PAGE ? "s" : ""})</Button>
             <Button variant="secondary" className="w-full" disabled={working} onClick={() => { const f = fresh; setFresh(null); void print(withCodes(f)); }}><Printer className="h-4 w-4" />Print cards</Button>
             <Button variant="secondary" className="w-full" onClick={() => downloadXlsx(`qride-activation-codes-${fresh.batchId}.xlsx`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt), buildXlsx)}><Download className="h-4 w-4" />Activation codes (Excel .xlsx)</Button>

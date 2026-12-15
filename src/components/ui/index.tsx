@@ -14,7 +14,9 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ 
         variant === "ghost" && "text-forest hover:bg-forest/5",
         variant === "danger" && "bg-red-600 text-white hover:bg-red-700", className)}>
       {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-      {children}
+      {/* The label lives in its own element (display: contents keeps the layout): when a translator / extension rewrites
+          a bare text node, React can no longer insert the spinner next to it and the whole page crashed on tap. */}
+      <span className="contents">{children}</span>
     </button>
   );
 });

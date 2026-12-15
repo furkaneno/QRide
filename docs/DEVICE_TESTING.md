@@ -50,3 +50,11 @@ Run each on **iPhone (Safari)** and **Android (Chrome)**:
 - [ ] Coming back from WhatsApp the page, the selected message and the bottom bar are still there
 - [ ] Scan an unactivated QR: it stays on the information screen until "QR'ı Aktifleştir" is tapped
 - [ ] Admin: publish the rules, press "Check Firestore rules", delete one QR, delete a selection, "Delete all" with "keep my own" ticked
+
+## Added in r6 (please tick on real phones)
+- [ ] iPhone Safari + Android Chrome, active QR whose owner has a username: "WhatsApp'ı Aç" opens the OWNER's chat (not your own home screen); message is on the clipboard; paste works. Test an owner who ALSO has a wa.me link stored: same result
+- [ ] After tapping, only "Mesajı kopyala", the green button and "✓ Mesaj panonuza kopyalandı." are visible: no "WhatsApp açılmadı mı?" box
+- [ ] Turkish phone with Chrome: no "Translate this page?" bar; labels read "Ad Soyad", "Hesap Oluştur"
+- [ ] Activation on a phone, step 1 -> 2 -> 3 completes without the white "client-side exception" screen; reloading afterwards shows "QR'ınız aktif", not "zaten aktif"
+- [ ] Admin: Details / Edit on a NEW unclaimed QR shows `XXXX - XXXX - XXXX - XXXX` + Copy; the same code activates the QR
+- [ ] Admin: delete one QR / selected / all still works (also removes its adminCodes copy)

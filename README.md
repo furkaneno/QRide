@@ -34,7 +34,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
 `/admin/inventory` > generate 1, 10, 50 or 100 QR codes. Then:
 
-- **Download activation codes (CSV)** immediately. Codes are stored only as SHA-256 hashes and are never shown again. Put each code on an insert inside the product box.
+- **Download activation codes (CSV)** immediately. Codes are verified through SHA-256 hashes; since r6 a readable copy is also kept in the admin-only `adminCodes` collection (see 4g). Put each code on an insert inside the product box.
 - **Print QR sheet**: QR + short token only, no codes, no private data.
 - Lost or leaked insert? **Revoke code** on an unclaimed QR issues a replacement.
 
@@ -59,8 +59,16 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 ## 4f. Release r5 notes
 
 - **Unclaimed QR**: `/q/<token>` stays on an information screen with an **QR'ı Aktifleştir / Activate QR** button. Nothing jumps automatically; account creation / login / code entry start only after the click.
-- **WhatsApp'ı Aç** (priority order): 1) the owner's own `wa.me` link, message in `?text=`; 2) `https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0` (empty `text`, the message is copied to the clipboard first and the page waits up to 0.7 s for the copy before leaving); 3) no username: copy + WhatsApp home (`whatsapp://`, Android intent). The "didn't open?" box offers *Try again* and *Open WhatsApp home*. No WhatsApp Web button and no recipient-less `whatsapp://send` URL anywhere. **The username URL format was supplied by the product owner and is not verified on real devices.**
+- **WhatsApp'ı Aç**: SUPERSEDED in r6, see 4g (the username URL always wins, one button, no fallback box). **The username URL format was supplied by the product owner and is not verified on real devices.**
 - **Admin inventory**: running number *No.* (1 = oldest) beside the `#serial`; PDF / print take a **start no.** and an optional **end no.** (empty = to the last); delete dialogs offer *Keep my own active QRs and QRs I marked as protected*; the detail dialog shows a newly issued code with a Copy button; **Check Firestore rules** diagnoses permission errors. See `docs/DEPLOY_NOTES.md` for publishing `firestore.rules`.
+
+## 4g. Release r6 notes
+
+- **WhatsApp'ı Aç** always opens the owner's username chat: `https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0` (username without `@`, lower case; `text` stays empty like the reference link, the message is copied to the clipboard in the same tap). The owner's optional `wa.me` link no longer takes priority (a `wa.me/<username>` link opened the visitor's own WhatsApp home); it is only a fallback when no valid username exists. The link field was removed from the activation and settings forms. All URL logic: `src/lib/whatsapp-service.ts` (`INCLUDE_TEXT_IN_USERNAME_LINK` stays `false` until tested on phones).
+- **One button.** The "WhatsApp açılmadı mı? / Tekrar dene / WhatsApp ana ekranını aç" box is gone. The visitor bar has only *Mesajı kopyala*, the green *WhatsApp'ı Aç* and the short "✓ Mesaj panonuza kopyalandı." notice.
+- **Activation crash.** Chrome's automatic translation (the page was declared `lang="en"` while showing Turkish) rewrote the page text ("Ad" became "Reklam", "Hesap oluştur" became "Hesap") and its DOM edits made React throw when a button switched to its loading state. Fixes: `translate="no"` + `notranslate` meta (the app has its own EN/TR switch), button labels live in their own element, `src/app/error.tsx` + `global-error.tsx` show a reload card instead of a white screen, and after activating (or reloading) the owner sees "QR'ınız hazır/aktif" instead of "zaten aktif".
+- **Turkish copy** reviewed for the activation flow ("Ad Soyad", "Hesap Oluştur", "QR'ınızı Aktifleştirin", …).
+- **Admin activation code.** Collection `adminCodes/{token}` = `{ code, hash, updatedAt, updatedBy }`, readable/writable only under `isAdmin()`. Written whenever a code is created (batch generation, new code, reissue for printing, reset to unclaimed), removed when a code is revoked without replacement or the QR is deleted. *Details / Edit* shows it as `XXXX - XXXX - XXXX - XXXX` with a Copy button. QRs created before r6 have no readable copy: issue a new code once. **Republish `firestore.rules`** (line 3 must read `r6-admin-codes`) and press *Check Firestore rules*.
 
 ## 4d. One QR, two behaviours (how it is wired)
 
@@ -131,6 +139,6 @@ The logo (scan frame + chat bubble) lives in one place, `src/config/logo.ts`, an
 
 ## 9. Status
 
-Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 223 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
+Verified in this build: TypeScript strict (0 errors), ESLint (0 warnings), production build, 244 automated tests (tokens, hashing, validation, link building, public page and activation page rendering with mocked Firestore, CSV/XLSX content, PDF layout), real-Chromium smoke tests at iPhone size, and a real render of the 100-sticker PDF (12 pages, QR decoded back to its URL).
 
 **Not verified:** Firestore rules were written carefully but not run against the Firebase emulator. Test them (`firebase emulators:start`) before launch, especially activation, transfer and admin flows. The full flow was not run against a live Firebase project. WhatsApp behavior on iPhone and Android is untested (see below).

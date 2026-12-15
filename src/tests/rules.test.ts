@@ -177,6 +177,22 @@ describe.skipIf(!emulator)("firestore.rules: revoke", () => {
 
 // Admin delete / notes / reset (NOT EXECUTED here, see header).
 describe.skipIf(!emulator)("firestore.rules: admin delete, notes, reset", () => {
+  it("adminCodes (readable activation code copy): admin read/write only; owners, other users and visitors get nothing", async () => {
+    const code = generateActivationCode(); await seed(code);
+    const admin = F(env.authenticatedContext("admin1"));
+    const owner = F(env.authenticatedContext("u1"));
+    const anon = F(env.unauthenticatedContext());
+    await assertSucceeds(setDoc(doc(admin, `adminCodes/${TOKEN}`), { code, hash: "h", updatedAt: serverTimestamp(), updatedBy: "admin1" }));
+    await assertSucceeds(getDoc(doc(admin, `adminCodes/${TOKEN}`)));
+    await assertFails(getDoc(doc(owner, `adminCodes/${TOKEN}`)));
+    await assertFails(getDoc(doc(anon, `adminCodes/${TOKEN}`)));
+    await assertFails(getDocs(collection(owner, "adminCodes")));
+    await assertFails(setDoc(doc(owner, `adminCodes/${TOKEN}`), { code: "x", hash: "h" }));
+    await assertFails(setDoc(doc(anon, `adminCodes/${TOKEN}`), { code: "x", hash: "h" }));
+    await assertFails(deleteDoc(doc(owner, `adminCodes/${TOKEN}`)));
+    await assertSucceeds(deleteDoc(doc(admin, `adminCodes/${TOKEN}`)));
+  });
+
   it("only admins can delete a QR (+ profile + codes) or touch adminNotes; owners cannot even read notes", async () => {
     const code = generateActivationCode(); const hash = await seed(code); await claim("owner", code, "furkan34");
     const owner = F(env.authenticatedContext("owner")), admin = F(env.authenticatedContext("admin1")), anon = F(env.unauthenticatedContext());
