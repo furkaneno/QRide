@@ -8,7 +8,7 @@ import { strToU8, zipSync } from "fflate";
 const xml = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const colName = (i: number) => String.fromCharCode(65 + i); // up to 26 columns is plenty here
 
-export function buildXlsx(rows: (string | number | null | undefined)[][], sheetName = "QRide"): Uint8Array {
+export function buildXlsx(rows: (string | number | null | undefined)[][], sheetName = "QRwith"): Uint8Array {
   const width = Math.max(...rows.map((r) => r.length));
   const widths = Array.from({ length: width }, (_, c) => Math.min(60, Math.max(10, ...rows.map((r) => String(r[c] ?? "").length + 2))));
   const sheetRows = rows.map((r, ri) => {

@@ -17,7 +17,7 @@ The file in this project already allows admins to delete QR records. The error a
 **published in Firebase** are older than this file. Publishing is a manual step; deploying the website does not do it.
 
 ### A. Firebase console (no tools needed)
-1. Open <https://console.firebase.google.com> and pick your QRide project.
+1. Open <https://console.firebase.google.com> and pick your QRwith project.
 2. Left menu: **Build > Firestore Database**, then the **Rules** tab.
 3. Select everything in the editor (Ctrl+A) and delete it.
 4. Open `firestore.rules` from this project in any text editor, copy ALL of it (Ctrl+A, Ctrl+C), paste it into the console editor.

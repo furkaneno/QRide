@@ -43,7 +43,7 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
   /** The code to print / copy: one just issued in this window, else the admin-only readable copy (null for QRs created before it existed). */
   const storedCode = details?.adminCode ?? null;
   const currentCode = issued ?? storedCode;
-  const cardCode = unclaimed ? currentCode : null; // an activated QR's card keeps its masked strip
+  const cardCode = currentCode; // the admin always sees the real code on the card (preview and PNG), activated or not, when a readable copy exists
 
   useEffect(() => {
     let alive = true;
@@ -71,7 +71,7 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
       const items = await reissueActivationCodes([record], uid);
       if (!items.length) throw new Error("Only unclaimed QRs can get a new code.");
       setIssued(items[0].code);
-      try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code })); } catch { /* the code is on screen; the PNG can be downloaded again below */ }
+      try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code })); } catch { /* the code is on screen; the PNG can be downloaded again below */ }
       setConfirmReissue(false);
       await onChanged();
     } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
@@ -95,7 +95,7 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
             <p className="text-center font-mono text-2xl font-bold tracking-wider text-forest" translate="no" aria-label="New activation code">{issued}</p>
             <div className="flex flex-wrap gap-2">
               <CopyButton text={issued} label="Copy code" doneLabel="Copied" variant="primary" />
-              <Button variant="secondary" onClick={() => { try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: issued })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
+              <Button variant="secondary" onClick={() => { try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, code: issued })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
             </div>
             <p className="text-xs text-muted">This code is also kept in the admin-only section below, so you can look it up here again at any time.</p>
           </div>
@@ -126,18 +126,14 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
               // eslint-disable-next-line @next/next/no-img-element
               <img src={preview} alt={`Card ${formatSerial(record.token)}`} className="w-full rounded-xl border border-forest/10" />
             )}
-            {unclaimed ? (
+            <Button size="sm" variant="secondary" className="w-full" onClick={() => { try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, ...(cardCode ? { code: cardCode } : {}) })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
+            {!cardCode && <p className="text-xs text-muted">No readable activation code is stored for this QR, so the card shows a masked code area.</p>}
+            {unclaimed && (
               <>
                 <label className="flex items-start gap-2 text-xs text-ink"><input type="checkbox" className="mt-0.5" checked={confirmReissue} onChange={(e) => setConfirmReissue(e.target.checked)} />Issue a NEW activation code. The current code stops working.</label>
                 <Button size="sm" className="w-full" disabled={!confirmReissue} loading={busy === "issue"} onClick={issueAndDownload}><Download className="h-4 w-4" />New code + download card</Button>
               </>
-            ) : (
-              <Button size="sm" variant="secondary" className="w-full" onClick={() => downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token }))}><Download className="h-4 w-4" />Download card PNG</Button>
             )}
-            {unclaimed && storedCode && !issued && (
-              <Button size="sm" variant="secondary" className="w-full" onClick={() => { try { downloadDataUrl(`qride-card-${record.token}.png`, renderSticker({ url, token: record.token, code: storedCode })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG (current code)</Button>
-            )}
-            {!unclaimed && <p className="text-xs text-muted">An activated QR&apos;s card shows a masked code area.</p>}
           </div>
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">

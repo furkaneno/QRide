@@ -2,7 +2,7 @@ rules_version = '2';
 
 // RULES RELEASE: r6-admin-codes  (after publishing, this exact line must be visible in Firebase console > Firestore > Rules)
 
-// QRide security model
+// QRwith security model
 //  - publicQr/{token}  : the ONLY data a visitor can read (username, link, optional profile). Get by token only, no listing.
 //  - qrCodes/{token}   : private record (ownerId, activation hash). Owner + admin only.
 //  - activationCodes/{sha256(code)} : one-time activation / transfer codes. Never readable by clients except admins;

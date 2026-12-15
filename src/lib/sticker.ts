@@ -32,12 +32,10 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, font: (px: number)
   while (ctx.measureText(text).width > maxWidth && px > 4) { px -= 0.5; ctx.font = font(px); }
 }
 
-/** The QRide mark on a rounded tile, drawn from the shared logo geometry. "light" = white tile for use on dark cards. */
-export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, variant: "dark" | "light" = "dark") {
+/** The QRwith mark on a white rounded tile, drawn from the shared logo geometry (same as the website logo and the icons). */
+export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
   const k = size / 192;
-  const pal = variant === "light"
-    ? LOGO.light
-    : { tile: LOGO.dark, frame: LOGO.green, bubble: LOGO.green, lines: LOGO.dark, underline: LOGO.green };
+  const pal = LOGO.light;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
@@ -50,8 +48,6 @@ export function drawLogoMark(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.fillStyle = pal.bubble; ctx.fill(new Path2D(LOGO.bubble));
   ctx.strokeStyle = pal.lines; ctx.lineWidth = LOGO.lineWidth;
   for (const d of LOGO.lines) ctx.stroke(new Path2D(d));
-  ctx.globalAlpha = LOGO.underlineOpacity; ctx.strokeStyle = pal.underline; ctx.lineWidth = LOGO.underlineWidth;
-  ctx.stroke(new Path2D(LOGO.underline));
   ctx.restore();
 }
 
@@ -71,27 +67,31 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   // --- top card (dark green)
   ctx.fillStyle = "#123C32"; ctx.fillRect(0, 0, W, mm(STICKER_MM.top));
 
-  // logo mark (same geometry as the website logo) + name
-  drawLogoMark(ctx, mm(5.5), mm(5), mm(9), "light"); // white tile on the dark green card
-  ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  ctx.font = `600 ${mm(5.2)}px ${FONT}`; ctx.fillText("QRide", mm(16.5), mm(9.6));
+  // logo mark + name, centred at the top (same mark as the website)
+  const logoSize = mm(7.4), gap = mm(2.2), name = "QRwith";
+  ctx.textBaseline = "middle"; ctx.font = `700 ${mm(4.8)}px ${FONT}`;
+  const nameW = ctx.measureText(name).width;
+  const groupX = (W - (logoSize + gap + nameW)) / 2, headY = mm(3.2);
+  drawLogoMark(ctx, groupX, headY, logoSize);
+  ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "left";
+  ctx.fillText(name, groupX + logoSize + gap, headY + logoSize / 2 + mm(0.1));
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#B8DDAE"; ctx.font = `600 ${mm(3.1)}px ${FONT}`; ctx.fillText("Sahibine ulaşmak için tara", W / 2, mm(18.2));
+  ctx.fillStyle = "#B8DDAE"; ctx.font = `600 ${mm(3)}px ${FONT}`; ctx.fillText("Ulaşmak için kodu tarayın", W / 2, mm(14.3));
 
-  // white square QR card
-  const card = mm(40), cx = (W - card) / 2, cy = mm(21.5);
+  // large white square QR card: nearly the full width of the sticker (the sticker itself keeps its size)
+  const card = mm(46), cx = (W - card) / 2, cy = mm(16.6);
   ctx.fillStyle = "#FFFFFF"; roundRect(ctx, cx, cy, card, card, mm(3)); ctx.fill();
   const qr = QRCode.create(input.url, { errorCorrectionLevel: "M" });
-  const n = qr.modules.size, quiet = 2;
-  const area = card - mm(3.2) * 2;
+  const n = qr.modules.size, quiet = 1; // the white card around the code already provides the quiet zone
+  const area = card - mm(2.6) * 2;
   const mod = area / (n + quiet * 2);
   const ox = cx + (card - mod * n) / 2, oy = cy + (card - mod * n) / 2;
   ctx.fillStyle = "#123C32";
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c)) ctx.fillRect(Math.floor(ox + c * mod), Math.floor(oy + r * mod), Math.ceil(mod), Math.ceil(mod));
 
   // serial number: one block, "#" prefix, so it is not mistaken for the activation code
-  ctx.fillStyle = "#B8DDAE"; ctx.font = `700 ${mm(2.9)}px ${MONO}`; ctx.fillText(formatSerial(input.token), W / 2, mm(64.2));
+  ctx.fillStyle = "#B8DDAE"; ctx.font = `700 ${mm(2.6)}px ${MONO}`; ctx.fillText(formatSerial(input.token), W / 2, mm(64.2));
 
   // --- tear-off strip with activation code (always drawn)
   {

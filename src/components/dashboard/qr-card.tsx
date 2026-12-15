@@ -39,8 +39,8 @@ export function QrCard({ qr, compact = false }: { qr: OwnedQr; compact?: boolean
           {suspended && <p className="text-sm text-red-700">This QR was suspended by an administrator. Contact support to restore it.</p>}
           {!compact && (
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="sm" onClick={async () => downloadDataUrl(`qride-${qr.token}.png`, await qrPng(url, 1200))}><Download className="h-4 w-4" />PNG</Button>
-              <Button variant="secondary" size="sm" onClick={async () => downloadBlob(`qride-${qr.token}.svg`, await qrSvg(url), "image/svg+xml")}><Download className="h-4 w-4" />SVG</Button>
+              <Button variant="secondary" size="sm" onClick={async () => downloadDataUrl(`qrwith-${qr.token}.png`, await qrPng(url, 1200))}><Download className="h-4 w-4" />PNG</Button>
+              <Button variant="secondary" size="sm" onClick={async () => downloadBlob(`qrwith-${qr.token}.svg`, await qrSvg(url), "image/svg+xml")}><Download className="h-4 w-4" />SVG</Button>
               <CopyButton text={url} label="Copy link" size="sm" />
               <Link href={`/q/${qr.token}`} target="_blank" className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-forest/15 bg-white px-3 text-sm font-medium text-forest hover:bg-mint/60"><ExternalLink className="h-4 w-4" />Preview</Link>
             </div>

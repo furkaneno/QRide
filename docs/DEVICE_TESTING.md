@@ -73,3 +73,9 @@ Open the QR page with a test suffix and press the green button each time:
 - `https://<your-domain>/q/<token>?wa=wame`     https://wa.me/<username>
 - `https://<your-domain>/q/<token>?wa=scheme`   whatsapp://send/?text&username=…&type=username&app_absent=0
 Also check in the iPhone's own WhatsApp: New chat > search the owner's exact username. If it is not found, or asks for a username key, the problem is the owner's account setting, not the link.
+
+## Added in r7 (tick on the real site)
+- [ ] Details / Edit of a new QR: the card on the left shows the activation code in the strip; Download card PNG contains it
+- [ ] Print sheet: no confirmation tick; Not activated only / Activated only / All work; Print and Download PDF both work; cards show the code
+- [ ] The printed card: logo + QRwith centred on top, "Ulaşmak için kodu tarayın", big QR; scan it with the phone camera from 20 cm and from a printed sheet
+- [ ] Site name, tab title and favicon say QRwith; logo has a white background and no line under the message box (hard-refresh once, favicons are cached)

@@ -13,20 +13,27 @@ import { LangProvider } from "@/hooks/use-lang";
 afterEach(() => { cleanup(); localStorage.clear(); auth.user = null; });
 
 describe("logo", () => {
-  it("is a scalable SVG built from the shared geometry: 4 frame corners, bubble, 2 text lines, scan line", () => {
+  it("is a scalable SVG on a WHITE tile built from the shared geometry: 4 frame corners, bubble, 2 text lines, NO scan line", () => {
     const { container } = render(<LogoMark className="h-20 w-20" />);
     const svg = container.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 192 192");
     expect(svg.getAttribute("class")).toContain("h-20");
     const paths = Array.from(svg.querySelectorAll("path")).map((p) => p.getAttribute("d"));
-    for (const d of [...LOGO.brackets, LOGO.bubble, ...LOGO.lines, LOGO.underline]) expect(paths).toContain(d);
+    for (const d of [...LOGO.brackets, LOGO.bubble, ...LOGO.lines]) expect(paths).toContain(d);
+    expect(paths).toHaveLength(LOGO.brackets.length + 1 + LOGO.lines.length); // nothing under the message box any more
     expect(LOGO.brackets).toHaveLength(4);
-    expect(container.innerHTML).toContain(LOGO.green);
-    expect(container.innerHTML).toContain(LOGO.dark);
+    expect(svg.querySelector("rect")!.getAttribute("fill")).toBe("#FFFFFF"); // white background, not black
+    expect(container.innerHTML).not.toContain(LOGO.dark);
+    expect("underline" in LOGO).toBe(false);
+  });
+  it("the site is called QRwith everywhere it shows its name", () => {
+    render(<Logo />);
+    expect(screen.getByText("QRwith")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/QRide/);
   });
   it("keeps the brand name accessible and links home", () => {
     render(<Logo />);
-    const link = screen.getByRole("link", { name: "QRide" });
+    const link = screen.getByRole("link", { name: "QRwith" });
     expect(link.getAttribute("href")).toBe("/");
   });
 });

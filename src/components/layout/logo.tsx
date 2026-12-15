@@ -3,21 +3,21 @@ import { LOGO } from "@/config/logo";
 import { SITE } from "@/config/site";
 import { cn } from "@/lib/utils";
 
-/** QRide mark on a dark rounded tile: scan frame + chat bubble. Pure SVG, scales to any size. */
+/** QRwith mark on a white rounded tile: scan frame + chat bubble. Pure SVG, scales to any size. */
 export function LogoMark({ className }: { className?: string }) {
   const [cx, cy] = LOGO.glyphCenter;
+  const pal = LOGO.light;
   return (
     <svg viewBox="0 0 192 192" className={cn("h-8 w-8 shrink-0", className)} role="img" aria-label={SITE.name}>
-      <rect width="192" height="192" rx="44" fill={LOGO.dark} />
+      <rect x="1.5" y="1.5" width="189" height="189" rx="43" fill={pal.tile} stroke={pal.edge} strokeOpacity=".16" strokeWidth="3" />
       <g transform={`translate(96 96) scale(${LOGO.tileScale}) translate(${-cx} ${-cy})`}>
-        <g fill="none" stroke={LOGO.green} strokeWidth={LOGO.bracketWidth} strokeLinecap="round" strokeLinejoin="miter">
+        <g fill="none" stroke={pal.frame} strokeWidth={LOGO.bracketWidth} strokeLinecap="round" strokeLinejoin="miter">
           {LOGO.brackets.map((d) => <path key={d} d={d} />)}
         </g>
-        <path d={LOGO.bubble} fill={LOGO.green} />
-        <g fill="none" stroke={LOGO.dark} strokeWidth={LOGO.lineWidth} strokeLinecap="round">
+        <path d={LOGO.bubble} fill={pal.bubble} />
+        <g fill="none" stroke={pal.lines} strokeWidth={LOGO.lineWidth} strokeLinecap="round">
           {LOGO.lines.map((d) => <path key={d} d={d} />)}
         </g>
-        <path d={LOGO.underline} fill="none" stroke={LOGO.green} strokeWidth={LOGO.underlineWidth} strokeLinecap="round" opacity={LOGO.underlineOpacity} />
       </g>
     </svg>
   );

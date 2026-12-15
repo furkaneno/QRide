@@ -1,4 +1,4 @@
-# QRide – smart QR vehicle contact platform
+# QRwith – smart QR vehicle contact platform
 
 A QR tag for a windshield. Anyone who scans it can message the owner on WhatsApp **without the owner's phone number ever being collected or shown**. Next.js (App Router) + TypeScript + Tailwind + Firebase Auth + Firestore. No paid APIs, no backend server, no WhatsApp Business API.
 
@@ -41,7 +41,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 ## 4b. Sticker printing, PDF and Excel exports
 
 - After generating a batch, a dialog offers: **sticker PDF** (A4, 3 x 3 stickers per page, 12 pages for 100 QRs), **Print stickers**, and the **activation codes** as `.xlsx` (and CSV).
-- Each sticker is 60 x 88 mm: dark green QRide card with logo and square QR, a dashed perforation line, and a tear-off strip with the code as `XXXX XXXX XXXX XXXX` and the note "Bu kısmı aktif ettikten sonra koparıp atınız".
+- Each sticker is 60 x 88 mm: dark green QRwith card with logo and square QR, a dashed perforation line, and a tear-off strip with the code as `XXXX XXXX XXXX XXXX` and the note "Bu kısmı aktif ettikten sonra koparıp atınız".
 - The code is on the sticker, so anyone holding an untorn sticker can activate it. Keep printed stock private. Codes exist in readable form **only** on that dialog; later reprints from the table are QR-only.
 - Excel: use the `.xlsx` files, they always open in separate columns. The CSV (UTF-8 BOM, `;`, `sep=;` first line) is a fallback: Excel honours it, but LibreOffice/Google Sheets may need you to pick the separator.
 - Columns: `token, activation_code, status, url, batch, created, activated`.
@@ -71,6 +71,12 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - **Activation crash.** Chrome's automatic translation (the page was declared `lang="en"` while showing Turkish) rewrote the page text ("Ad" became "Reklam", "Hesap oluştur" became "Hesap") and its DOM edits made React throw when a button switched to its loading state. Fixes: `translate="no"` + `notranslate` meta (the app has its own EN/TR switch), button labels live in their own element, `src/app/error.tsx` + `global-error.tsx` show a reload card instead of a white screen, and after activating (or reloading) the owner sees "QR'ınız hazır/aktif" instead of "zaten aktif".
 - **Turkish copy** reviewed for the activation flow ("Ad Soyad", "Hesap Oluştur", "QR'ınızı Aktifleştirin", …).
 - **Admin activation code.** Collection `adminCodes/{token}` = `{ code, hash, updatedAt, updatedBy }`, readable/writable only under `isAdmin()`. Written whenever a code is created (batch generation, new code, reissue for printing, reset to unclaimed), removed when a code is revoked without replacement or the QR is deleted. *Details / Edit* shows it as `XXXX - XXXX - XXXX - XXXX` with a Copy button. QRs created before r6 have no readable copy: issue a new code once. **Republish `firestore.rules`** (line 3 must read `r6-admin-codes`) and press *Check Firestore rules*.
+
+## 4h. Release r7 notes
+
+- **Card (preview, PNG, PDF, print):** the activation code is printed in the strip whenever a readable copy exists, also for activated QRs (admin only; the strip is masked only for old QRs that have no copy). New layout, same 60 x 88 mm size: logo + name centred at the top, caption "Ulaşmak için kodu tarayın", a much larger QR card (46 mm wide, QR modules about 30% bigger), serial, tear-off strip.
+- **Brand:** the site, cards, Excel sheet and file names are called **QRwith**. The logo sits on a white tile; the line under the message box is gone (site header, favicon, apple icon, `public/logo.svg`, `public/icon-512.png`, cards). Internal keys keep their old names on purpose (`qride-lang`, `qride-draft-*`, the activation-code hash salt) so nobody loses their language setting and no existing code stops working.
+- **Print sheet** (one button; "QR sheet PDF" and "CSV" are removed): choose a number range or the selected rows, then **Not activated only** (default), **Activated only** or **All**, then **Print** or **Download PDF**. There is no confirmation tick. QRs with a readable code are printed with their existing code and nothing is changed. Only not-activated QRs that have no usable copy (created before r6) get a new code (old one revoked), and the dialog says how many. Inventory Excel now fills the `activation_code` column for every QR that has a readable copy.
 
 ## 4d. One QR, two behaviours (how it is wired)
 

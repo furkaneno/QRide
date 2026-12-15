@@ -7,15 +7,16 @@ const svc = vi.hoisted(() => ({
   listQrs: vi.fn(), listAllQrs: vi.fn(), generateBatch: vi.fn(), adminSetStatus: vi.fn(async () => undefined), revokeActivationCode: vi.fn(async () => null),
   reissueActivationCodes: vi.fn(), deleteQrs: vi.fn(async (r: unknown[]) => r.length), deleteAllQrs: vi.fn(async () => ({ deleted: 5, kept: 2 })), countAllQrs: vi.fn(async () => 7),
   getQrDetails: vi.fn(), adminResetToUnclaimed: vi.fn(), adminUpdateProfile: vi.fn(async () => undefined), saveAdminNote: vi.fn(async () => undefined),
-  setProtected: vi.fn(async () => undefined), checkRules: vi.fn(async () => [] as string[]),
+  setProtected: vi.fn(async () => undefined), checkRules: vi.fn(async () => [] as string[]), getAdminCodes: vi.fn(async () => new Map<string, { code: string; hash: string }>()),
   isKept: (r: { ownerId: string | null; adminProtected?: boolean }, uid: string) => r.ownerId === uid || r.adminProtected === true,
 }));
+const stk = vi.hoisted(() => ({ renderSticker: vi.fn((input: unknown, scale?: number) => (void input, void scale, "data:image/png;base64,AAAA")), renderStickers: vi.fn(async (i: unknown[]) => i.map(() => "data:image/png;base64,AAAA")) }));
 const ui = vi.hoisted(() => ({ downloadBlob: vi.fn(), downloadCsv: vi.fn(), downloadXlsx: vi.fn(), downloadDataUrl: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { uid: "admin1" }, isAdmin: true, loading: false }) }));
 vi.mock("@/lib/admin-service", () => svc);
-vi.mock("@/lib/sticker", () => ({ renderSticker: () => "data:image/png;base64,AAAA", renderStickers: async (i: unknown[]) => i.map(() => "data:image/png;base64,AAAA"), stickerHeightMm: () => 88 }));
+vi.mock("@/lib/sticker", () => ({ renderSticker: stk.renderSticker, renderStickers: stk.renderStickers, stickerHeightMm: () => 88 }));
 vi.mock("@/lib/sticker-pdf", () => ({ buildStickerPdf: vi.fn(async () => new Blob(["pdf"])) }));
 vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), ...ui }));
 
@@ -45,7 +46,8 @@ beforeEach(() => {
   svc.reissueActivationCodes.mockImplementation(async (rs: { token: string }[]) => rs.map((r, i) => ({ token: r.token, code: `AAAA BBBB CCCC DDD${i}` })));
   svc.adminResetToUnclaimed.mockResolvedValue("ZZZZ YYYY XXXX WWWW");
   svc.checkRules.mockResolvedValue([]);
-  vi.mocked(buildStickerPdf).mockClear();
+  vi.mocked(buildStickerPdf).mockClear(); stk.renderSticker.mockClear(); stk.renderStickers.mockClear();
+  svc.getAdminCodes.mockResolvedValue(new Map());
 });
 afterEach(cleanup);
 
@@ -140,7 +142,7 @@ describe("inventory: details / edit", () => {
     await user.click(within(dlg).getByLabelText(/issue a new activation code/i));
     await user.click(go);
     await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
-    expect(ui.downloadDataUrl).toHaveBeenCalledWith("qride-card-UNYCSBAQPL94.png", expect.any(String));
+    expect(ui.downloadDataUrl).toHaveBeenCalledWith("qrwith-card-UNYCSBAQPL94.png", expect.any(String));
     expect(within(dlg).getByLabelText("New activation code").textContent).toBe("AAAA BBBB CCCC DDD0");
     expect(within(dlg).getByRole("button", { name: /copy code/i })).toBeTruthy();
     expect(within(dlg).getByText(/also kept in the admin-only section/i)).toBeTruthy();
@@ -152,7 +154,9 @@ describe("inventory: details / edit", () => {
     const dlg = await screen.findByRole("dialog");
     expect((await within(dlg).findByTestId("admin-code")).textContent).toBe("ABCD - EFGH - JKMN - PQRS");
     expect(within(dlg).getByRole("button", { name: /^copy code$/i })).toBeTruthy();
-    expect(within(dlg).getByRole("button", { name: /download card png \(current code\)/i })).toBeTruthy();
+    await userEvent.setup().click(within(dlg).getByRole("button", { name: /^download card png$/i }));
+    expect(stk.renderSticker).toHaveBeenLastCalledWith({ url: expect.stringContaining("/q/UNYCSBAQPL94"), token: "UNYCSBAQPL94", code: "ABCD EFGH JKMN PQRS" }); // the PNG carries the real code
+    expect(ui.downloadDataUrl).toHaveBeenCalledWith("qrwith-card-UNYCSBAQPL94.png", expect.anything());
     expect(within(dlg).queryByText(/stored only as a hash|cannot be shown/i)).toBeNull();
     expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
   });
@@ -199,19 +203,44 @@ describe("inventory: revoke", () => {
   });
 });
 
-describe("inventory: PDF / print by number range", () => {
-  const openPdf = async () => { await open(); await userEvent.setup().click(screen.getByRole("button", { name: /qr sheet pdf/i })); return await screen.findByRole("dialog"); };
+describe("inventory: print sheet (number range, status filter, no confirmation box)", () => {
+  const openSheet = async () => { await open(); await userEvent.setup().click(screen.getByRole("button", { name: /print sheet/i })); return await screen.findByRole("dialog"); };
+  const copy = (r: { token: string; activationHash: string }, code: string) => [r.token, { code, hash: r.activationHash }] as const;
 
-  it("defaults to 1 – Last and previews how many QRs are in range and how many will actually be printed", async () => {
-    const dlg = await openPdf();
+  it("the toolbar has ONE print button and Excel; the duplicate 'QR sheet PDF' and the CSV button are gone", async () => {
+    await open();
+    expect(screen.getAllByRole("button", { name: /print sheet/i })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /qr sheet pdf/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^csv$/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /inventory excel/i })).toBeTruthy();
+  });
+  it("there is NO mandatory 'I understand' checkbox; the dialog offers Print and Download PDF right away", async () => {
+    const dlg = await openSheet();
+    expect(within(dlg).queryByLabelText(/i understand/i)).toBeNull();
+    expect(within(dlg).queryByRole("checkbox")).toBeNull();
+    await waitFor(() => expect(within(dlg).getByRole("button", { name: /^download pdf$/i }).hasAttribute("disabled")).toBe(false));
+    expect(within(dlg).getByRole("button", { name: /^print$/i }).hasAttribute("disabled")).toBe(false);
+  });
+  it("defaults to 1 – Last and to 'Not activated only'; previews what will be printed", async () => {
+    const dlg = await openSheet();
     expect(within(dlg).getByLabelText("Start no.")).toHaveProperty("value", "1");
     expect(within(dlg).getByLabelText(/end no\./i)).toHaveProperty("value", "");
-    expect(within(dlg).getByRole("status").textContent).toMatch(/1 – Last: 7 QRs in range/);
-    expect(within(dlg).getByRole("status").textContent).toMatch(/3 will be printed, 4 skipped \(already activated\)/);
-    expect(within(dlg).getByRole("status").textContent).toMatch(/First: No\. 1 #B7Y3MNA8X92K · Last: No\. 7 #UNYCSBAQPL94/);
+    expect((within(dlg).getByLabelText(/^not activated only$/i) as HTMLInputElement).checked).toBe(true);
+    const st = within(dlg).getByRole("status").textContent!;
+    expect(st).toMatch(/1 – Last: 7 QRs in range/);
+    expect(st).toMatch(/3 will be printed \(3 not activated, 0 activated\), 4 skipped by the filter/);
+    expect(st).toMatch(/First: No\. 1 #B7Y3MNA8X92K · Last: No\. 7 #UNYCSBAQPL94/);
+  });
+  it("the filter switches between not activated only, activated only and all", async () => {
+    const dlg = await openSheet(); const user = userEvent.setup();
+    await user.click(within(dlg).getByLabelText(/^activated only$/i));
+    expect(within(dlg).getByRole("status").textContent).toMatch(/4 will be printed \(0 not activated, 4 activated\), 3 skipped by the filter/);
+    await user.click(within(dlg).getByLabelText(/^all \(/i));
+    expect(within(dlg).getByRole("status").textContent).toMatch(/7 will be printed \(3 not activated, 4 activated\)\./);
+    expect(within(dlg).getByRole("status").textContent).not.toMatch(/skipped/);
   });
   it("start only => from that number to the last QR; start+end => only that slice", async () => {
-    const dlg = await openPdf(); const user = userEvent.setup();
+    const dlg = await openSheet(); const user = userEvent.setup();
     await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "3");
     expect(within(dlg).getByRole("status").textContent).toMatch(/3 – Last: 5 QRs in range/);
     await user.type(within(dlg).getByLabelText(/end no\./i), "4");
@@ -219,54 +248,105 @@ describe("inventory: PDF / print by number range", () => {
     expect(within(dlg).getByRole("status").textContent).toMatch(/First: No\. 3 #D2E3F4G5H6J7 · Last: No\. 4 #E9K2M3N4P5Q6/);
   });
   it("an end past the last number is clamped and says so", async () => {
-    const dlg = await openPdf(); const user = userEvent.setup();
+    const dlg = await openSheet(); const user = userEvent.setup();
     await user.type(within(dlg).getByLabelText(/end no\./i), "99");
     expect(within(dlg).getByRole("status").textContent).toMatch(/1 – 7: 7 QRs in range/);
     expect(within(dlg).getByRole("status").textContent).toMatch(/end set to the last number, 7/);
   });
   it.each([["0", "", /1 or higher/i], ["99", "", /beyond the last number \(7\)/i], ["abc", "", /whole number/i], ["5", "2", /same as or higher/i], ["", "", /enter a start number/i]])(
-    "invalid range start=%j end=%j shows a clear warning and blocks the button", async (start, end, re) => {
-      const dlg = await openPdf(); const user = userEvent.setup();
+    "invalid range start=%j end=%j shows a clear warning and blocks both buttons", async (start, end, re) => {
+      const dlg = await openSheet(); const user = userEvent.setup();
       await user.clear(within(dlg).getByLabelText("Start no."));
       if (start) await user.type(within(dlg).getByLabelText("Start no."), start);
       if (end) await user.type(within(dlg).getByLabelText(/end no\./i), end);
-      await user.click(within(dlg).getByLabelText(/i understand/i));
       expect(within(dlg).getByRole("alert").textContent).toMatch(re);
-      expect(within(dlg).getByRole("button", { name: /issue codes/i }).hasAttribute("disabled")).toBe(true);
+      expect(within(dlg).getByRole("button", { name: /^download pdf$/i }).hasAttribute("disabled")).toBe(true);
+      expect(within(dlg).getByRole("button", { name: /^print$/i }).hasAttribute("disabled")).toBe(true);
     });
-  it("confirming issues NEW codes only for the unclaimed QRs inside the range, builds the PDF, names it after the range and clears the selection", async () => {
-    const dlg = await openPdf(); const user = userEvent.setup();
-    await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "3");
-    const confirm = within(dlg).getByRole("button", { name: /issue codes/i });
-    expect(confirm.hasAttribute("disabled")).toBe(true);
-    await user.click(within(dlg).getByLabelText(/i understand/i));
-    await user.click(confirm);
-    await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
-    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["D2E3F4G5H6J7", "UNYCSBAQPL94"]); // No. 3 and 7, in number order
+  it("QRs that already have a readable code are printed WITH that code and nothing is reissued or revoked", async () => {
+    svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "BBBB BBBB BBBB BBBB"), copy(R.a, "AAAA AAAA AAAA AAAA"), copy(R.d, "DDDD DDDD DDDD DDDD")]));
+    const dlg = await openSheet(); const user = userEvent.setup();
+    // R.d is flagged codeRevoked, so its copy is NOT usable: only it needs a new code
+    await waitFor(() => expect(dlg.textContent).toMatch(/1 not-activated QR\(s\) have no stored activation code/));
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
-    expect(ui.downloadBlob).toHaveBeenCalledWith("qride-cards-3-last.pdf", expect.anything(), "application/pdf");
-    expect(await screen.findByText("AAAA BBBB CCCC DDD0")).toBeTruthy();
+    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["D2E3F4G5H6J7"]);
+    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string; code?: string }[];
+    expect(inputs.map((i) => [i.token, i.code])).toEqual([["B7Y3MNA8X92K", "BBBB BBBB BBBB BBBB"], ["D2E3F4G5H6J7", "AAAA BBBB CCCC DDD0"], ["UNYCSBAQPL94", "AAAA AAAA AAAA AAAA"]]);
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf");
   });
-  it("a range that holds only activated QRs cannot be confirmed (nothing to print)", async () => {
-    const dlg = await openPdf(); const user = userEvent.setup();
+  it("when every printed QR has a readable code NOTHING is reissued", async () => {
+    svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "B"), copy(R.a, "A")]));
+    await open(); const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Select #B7Y3MNA8X92K")); await user.click(screen.getByLabelText("Select #UNYCSBAQPL94"));
+    await user.click(screen.getByRole("button", { name: /print sheet/i }));
+    const dlg = await screen.findByRole("dialog");
+    await waitFor(() => expect(dlg.textContent).toMatch(/Cards show each QR.s current activation code\. No code is changed/));
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
+    expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
+    expect((stk.renderStickers.mock.calls[0][0] as { code?: string }[]).map((i) => i.code)).toEqual(["B", "A"]);
+  });
+  it("without any stored codes, printing not-activated QRs issues new codes without asking for a tick", async () => {
+    const dlg = await openSheet(); const user = userEvent.setup();
+    await waitFor(() => expect(dlg.textContent).toMatch(/3 not-activated QR\(s\) have no stored activation code/));
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
+    expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["B7Y3MNA8X92K", "D2E3F4G5H6J7", "UNYCSBAQPL94"]);
+    await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("activated QRs can be printed too: their stored code is shown, otherwise the strip stays masked (no code invented, nothing reissued)", async () => {
+    svc.getAdminCodes.mockResolvedValue(new Map([copy(R.c, "CCCC CCCC CCCC CCCC")]));
+    const dlg = await openSheet(); const user = userEvent.setup();
+    await user.click(within(dlg).getByLabelText(/^activated only$/i));
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
+    expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
+    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string; code?: string }[];
+    expect(inputs).toHaveLength(4);
+    expect(inputs.find((i) => i.token === "C5Z8PQRSTUVW")!.code).toBe("CCCC CCCC CCCC CCCC");
+    expect(inputs.filter((i) => i.token !== "C5Z8PQRSTUVW").every((i) => i.code === undefined)).toBe(true);
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-activated-1-last.pdf", expect.anything(), "application/pdf");
+  });
+  it("'All' prints activated and not-activated QRs together, in number order", async () => {
+    svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "B"), copy(R.a, "A"), copy(R.c, "C")]));
+    const dlg = await openSheet(); const user = userEvent.setup();
+    await user.click(within(dlg).getByLabelText(/^all \(/i));
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
+    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string }[];
+    expect(inputs.map((i) => i.token)).toEqual(["B7Y3MNA8X92K", "C5Z8PQRSTUVW", "D2E3F4G5H6J7", "E9K2M3N4P5Q6", "F3H4J5K6L7M8", "G2N3P4Q5R6S7", "UNYCSBAQPL94"]);
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-all-1-last.pdf", expect.anything(), "application/pdf");
+  });
+  it("a filter that leaves nothing to print disables both buttons", async () => {
+    const dlg = await openSheet(); const user = userEvent.setup();
     await user.clear(within(dlg).getByLabelText("Start no.")); await user.type(within(dlg).getByLabelText("Start no."), "5");
     await user.type(within(dlg).getByLabelText(/end no\./i), "6");
-    await user.click(within(dlg).getByLabelText(/i understand/i));
-    expect(within(dlg).getByRole("status").textContent).toMatch(/0 will be printed, 2 skipped/);
-    expect(within(dlg).getByRole("button", { name: /issue codes/i }).hasAttribute("disabled")).toBe(true);
+    expect(within(dlg).getByRole("status").textContent).toMatch(/0 will be printed.*2 skipped by the filter/);
+    expect(within(dlg).getByRole("button", { name: /^print$/i }).hasAttribute("disabled")).toBe(true);
+    expect(within(dlg).getByRole("button", { name: /^download pdf$/i }).hasAttribute("disabled")).toBe(true);
   });
-  it("selected rows can be used instead of a range", async () => {
+  it("selected rows can be used instead of a range, and the selection is cleared after the run", async () => {
     await open(); const user = userEvent.setup();
     await user.click(screen.getByLabelText("Select #UNYCSBAQPL94")); await user.click(screen.getByLabelText("Select #C5Z8PQRSTUVW"));
     await user.click(screen.getByRole("button", { name: /print sheet/i }));
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByRole("tab", { name: /selected \(2\)/i }).getAttribute("aria-selected")).toBe("true");
-    expect(within(dlg).getByRole("status").textContent).toMatch(/2 selected: 1 will be printed, 1 skipped/);
-    await user.click(within(dlg).getByLabelText(/i understand/i));
-    await user.click(within(dlg).getByRole("button", { name: /issue codes/i }));
+    expect(within(dlg).getByRole("status").textContent).toMatch(/2 selected.*1 will be printed \(1 not activated, 0 activated\), 1 skipped by the filter/);
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
     expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["UNYCSBAQPL94"]);
     await waitFor(() => expect(screen.queryByText(/\d+ selected$/)).toBeNull());
+  });
+  it("Inventory Excel includes the activation code of every QR that has a readable copy", async () => {
+    svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "BBBB BBBB BBBB BBBB")]));
+    await open();
+    await userEvent.setup().click(screen.getByRole("button", { name: /inventory excel/i }));
+    await waitFor(() => expect(ui.downloadXlsx).toHaveBeenCalledTimes(1));
+    const rows = ui.downloadXlsx.mock.calls[0][1] as string[][];
+    expect(rows.find((r) => r[0] === "B7Y3MNA8X92K")![1]).toBe("BBBB BBBB BBBB BBBB");
+    expect(rows.find((r) => r[0] === "UNYCSBAQPL94")![1]).toBe("");
   });
 });
 

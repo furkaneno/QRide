@@ -7,9 +7,10 @@ import { QrDetailDialog, type Fresh } from "@/components/admin/qr-detail-dialog"
 import { CopyButton } from "@/components/qr/copy-button";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Skeleton } from "@/components/ui";
 import { useAuth } from "@/hooks/use-auth";
-import { adminSetStatus, checkRules, deleteAllQrs, deleteQrs, generateBatch, isKept, listAllQrs, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
+import { adminSetStatus, checkRules, deleteAllQrs, deleteQrs, generateBatch, getAdminCodes, isKept, listAllQrs, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
 import { generatedRows, inventoryRows } from "@/lib/export";
 import { friendlyError } from "@/lib/firestore";
+import { planPrint, usableCode, type CodeCopy, type PrintFilter } from "@/lib/print-plan";
 import { parseRange, rangeLabel, withSequence } from "@/lib/sequence";
 import { displayStatus, formatSerial, matchesQuery } from "@/lib/serial";
 import { buildStickerPdf } from "@/lib/sticker-pdf";
@@ -25,7 +26,6 @@ const LABEL = { unclaimed: "Unclaimed", active: "Active", deactivated: "Deactiva
 const TONE = { unclaimed: "unclaimed", active: "active", deactivated: "inactive", suspended: "suspended", code_revoked: "suspended" } as const;
 
 type DeleteScope = { kind: "selected"; records: QrRecord[] } | { kind: "all"; all: QrRecord[] };
-type SheetAsk = { mode: "pdf" | "print" };
 
 function BaseUrlNotice() {
   const base = siteBase();
@@ -59,7 +59,9 @@ export default function Inventory() {
   const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
   const [sheet, setSheet] = useState<string[] | null>(null);
   const [detailToken, setDetailToken] = useState<string | null>(null);
-  const [sheetAsk, setSheetAsk] = useState<SheetAsk | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [filter, setFilter] = useState<PrintFilter>("unclaimed");
+  const [copies, setCopies] = useState<Map<string, CodeCopy> | null>(null);
   const [scope, setScope] = useState<"range" | "selected">("range");
   const [from, setFrom] = useState("1");
   const [to, setTo] = useState("");
@@ -115,33 +117,46 @@ export default function Inventory() {
   }
   const withCodes = (f: Fresh): StickerInput[] => f.items.map((i) => ({ url: qrUrl(i.token), token: i.token, code: i.code }));
 
-  // ---- PDF / print of a number range (or the selected rows). Unclaimed QRs get NEW codes (the old ones are revoked).
-  function openSheet(mode: "pdf" | "print") {
-    setAck(false);
+  /** Inventory Excel: includes each QR's activation code when a readable copy exists (admin only). */
+  async function exportInventory() {
+    let codes: Record<string, string> = {};
+    try {
+      const copies = await getAdminCodes();
+      for (const r of rows ?? []) { const c = usableCode(r, copies.get(r.token)); if (c) codes[r.token] = c; }
+    } catch { codes = {}; }
+    downloadXlsx("qrwith-inventory.xlsx", inventoryRows(rows ?? [], codes), buildXlsx);
+  }
+
+  // ---- print sheet: a number range (or the selected rows), filtered by status. Existing codes are printed as they are.
+  function openSheet() {
     setScope(sel.size > 0 ? "selected" : "range");
-    setSheetAsk({ mode });
+    setCopies(null);
+    setSheetOpen(true);
+    void getAdminCodes().then(setCopies).catch(() => setCopies(new Map())); // without copies, only QRs that need a new code are affected
   }
   const range = parseRange(from, to, ordered.length);
   const sheetPool = useMemo(() => {
-    if (!sheetAsk) return [] as QrRecord[];
+    if (!sheetOpen) return [] as QrRecord[];
     if (scope === "selected") return ordered.filter((x) => sel.has(x.r.token)).map((x) => x.r);
     return range.ok ? ordered.slice(range.from - 1, range.to).map((x) => x.r) : [];
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetAsk, scope, ordered, sel, from, to]);
-  const sheetTargets = sheetPool.filter((r) => r.status === "unclaimed");
-  const sheetSkipped = sheetPool.length - sheetTargets.length;
+  }, [sheetOpen, scope, ordered, sel, from, to]);
+  const plan = useMemo(() => planPrint(sheetPool, filter, copies ?? new Map()), [sheetPool, filter, copies]);
   const sheetValid = scope === "selected" ? sel.size > 0 : range.ok;
   const sheetLabel = scope === "selected" ? "selected" : range.ok ? (range.toLast ? `${range.from}-last` : `${range.from}-${range.to}`) : "range";
 
-  async function confirmSheet() {
-    if (!sheetAsk) return;
+  async function confirmSheet(mode: "pdf" | "print") {
     setBusy(true);
     try {
-      const items = await reissueActivationCodes(sheetTargets, uid);
-      const f: Fresh = { batchId: `reissue-${Date.now().toString(36)}`, items, createdAt: new Date() };
-      const mode = sheetAsk.mode;
-      setSheetAsk(null); setSel(new Set()); setFresh(f); await load(); // never leave rows selected after a run: a later "Delete selected" must not include them
-      if (mode === "pdf") await pdf(withCodes(f), `qride-cards-${sheetLabel}.pdf`); else await print(withCodes(f));
+      const issued = plan.needNew.length ? await reissueActivationCodes(plan.needNew, uid) : [];
+      const fresh = new Map(issued.map((i) => [i.token, i.code]));
+      const inputs: StickerInput[] = plan.included.map((r) => {
+        const code = fresh.get(r.token) ?? plan.existing.get(r.token);
+        return { url: qrUrl(r.token), token: r.token, ...(code ? { code } : {}) };
+      });
+      setSheetOpen(false); setSel(new Set()); // never leave rows selected after a run: a later "Delete selected" must not include them
+      if (issued.length) { toast.success(`${issued.length} new activation code(s) issued. They are saved in Details / Edit.`); await load(); }
+      if (mode === "pdf") await pdf(inputs, `qrwith-cards-${filter}-${sheetLabel}.pdf`); else await print(inputs);
     } catch (e) { await fail(e); } finally { setBusy(false); }
   }
 
@@ -207,13 +222,11 @@ export default function Inventory() {
               </select></label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={!rows?.length} onClick={() => downloadXlsx("qride-inventory.xlsx", inventoryRows(rows ?? []), buildXlsx)}><Download className="h-4 w-4" />Inventory Excel</Button>
-            <Button variant="secondary" size="sm" disabled={!rows?.length} onClick={() => downloadCsv("qride-inventory.csv", inventoryRows(rows ?? []))}><Download className="h-4 w-4" />CSV</Button>
-            <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={() => openSheet("pdf")}><FileDown className="h-4 w-4" />QR sheet PDF</Button>
-            <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={() => openSheet("print")}><Printer className="h-4 w-4" />Print sheet</Button>
+            <Button variant="secondary" size="sm" disabled={!rows?.length} onClick={() => void exportInventory()}><Download className="h-4 w-4" />Inventory Excel</Button>
+            <Button variant="secondary" size="sm" disabled={!rows?.length || working} onClick={openSheet}><Printer className="h-4 w-4" />Print sheet</Button>
           </div>
         </div>
-        <p className="-mt-3 text-xs text-muted">No. is the running number in creation order (oldest = 1). PDF and print let you choose a number range. Each printed QR gets a NEW activation code for its tear-off strip. The new code is saved in the admin-only copy and shown in Details / Edit.</p>
+        <p className="-mt-3 text-xs text-muted">No. is the running number in creation order (oldest = 1). Print sheet lets you choose a number range and whether to print not-activated QRs, activated ones, or both; cards show each QR&apos;s activation code.</p>
 
         {sel.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest px-4 py-2.5 text-sm text-white" role="status">
@@ -290,42 +303,51 @@ export default function Inventory() {
               </ul>
             )}
             <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Download them now. The codes are also kept in the admin-only section of Details / Edit. Keep printed cards private until the owner tears off the code strip.</p>
-            <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qride-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download card PDF ({Math.ceil(fresh.items.length / PER_PAGE)} page{fresh.items.length > PER_PAGE ? "s" : ""})</Button>
+            <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qrwith-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download card PDF ({Math.ceil(fresh.items.length / PER_PAGE)} page{fresh.items.length > PER_PAGE ? "s" : ""})</Button>
             <Button variant="secondary" className="w-full" disabled={working} onClick={() => { const f = fresh; setFresh(null); void print(withCodes(f)); }}><Printer className="h-4 w-4" />Print cards</Button>
-            <Button variant="secondary" className="w-full" onClick={() => downloadXlsx(`qride-activation-codes-${fresh.batchId}.xlsx`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt), buildXlsx)}><Download className="h-4 w-4" />Activation codes (Excel .xlsx)</Button>
-            <Button variant="ghost" className="w-full" onClick={() => downloadCsv(`qride-activation-codes-${fresh.batchId}.csv`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt))}>Same data as CSV (UTF-8, ;)</Button>
+            <Button variant="secondary" className="w-full" onClick={() => downloadXlsx(`qrwith-activation-codes-${fresh.batchId}.xlsx`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt), buildXlsx)}><Download className="h-4 w-4" />Activation codes (Excel .xlsx)</Button>
+            <Button variant="ghost" className="w-full" onClick={() => downloadCsv(`qrwith-activation-codes-${fresh.batchId}.csv`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt))}>Same data as CSV (UTF-8, ;)</Button>
           </div>
         )}
       </Dialog>
 
-      <Dialog open={!!sheetAsk} onClose={() => setSheetAsk(null)} title={sheetAsk?.mode === "print" ? "Print sheet" : "QR sheet PDF"}>
-        {sheetAsk && (
+      <Dialog open={sheetOpen} onClose={() => !busy && setSheetOpen(false)} title="Print sheet">
+        {sheetOpen && (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 rounded-xl bg-forest/5 p-1 font-medium" role="tablist" aria-label="Which QRs">
               <button type="button" role="tab" aria-selected={scope === "range"} onClick={() => setScope("range")} className={scope === "range" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted"}>Number range</button>
               <button type="button" role="tab" aria-selected={scope === "selected"} disabled={sel.size === 0} onClick={() => setScope("selected")} className={scope === "selected" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted disabled:opacity-40"}>Selected ({sel.size})</button>
             </div>
-            {scope === "range" ? (
-              <>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input label="Start no." inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value)} autoComplete="off" />
-                  <Input label="End no. (empty = to last)" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value)} placeholder="last" autoComplete="off" />
-                </div>
-                {!range.ok ? <p role="alert" className="rounded-lg bg-red-50 p-2 font-medium text-red-900">{range.error}</p> : (
-                  <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">
-                    {rangeLabel(range)}: {range.count} QR{range.count === 1 ? "" : "s"} in range
-                    {range.clamped && <span className="font-normal text-muted"> (end set to the last number, {ordered.length})</span>}
-                    <span className="block font-normal text-ink">{sheetTargets.length} will be printed{sheetSkipped > 0 ? `, ${sheetSkipped} skipped (already activated)` : ""}.</span>
-                    {sheetPool.length > 0 && <span className="block text-xs font-normal text-muted" translate="no">First: No. {noOf.get(sheetPool[0].token)} {formatSerial(sheetPool[0].token)} · Last: No. {noOf.get(sheetPool[sheetPool.length - 1].token)} {formatSerial(sheetPool[sheetPool.length - 1].token)}</span>}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">{sheetPool.length} selected: {sheetTargets.length} will be printed{sheetSkipped > 0 ? `, ${sheetSkipped} skipped (already activated)` : ""}.</p>
+            {scope === "range" && (
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Start no." inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value)} autoComplete="off" />
+                <Input label="End no. (empty = to last)" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value)} placeholder="last" autoComplete="off" />
+              </div>
             )}
-            <p><strong>{sheetTargets.length}</strong> unclaimed QR(s) will get a <strong>new activation code</strong> for the tear-off strip. Their current codes are revoked immediately, so any card already printed with an old code will be refused at activation. Only unclaimed QRs can carry a tear-off code.</p>
-            <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand the old codes stop working.</label>
-            <div className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setSheetAsk(null)}>Cancel</Button><Button className="flex-1" disabled={!ack || !sheetValid || sheetTargets.length === 0} loading={busy} onClick={confirmSheet}>Issue codes &amp; continue</Button></div>
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 font-medium">Which cards</legend>
+              {([["unclaimed", "Not activated only"], ["activated", "Activated only"], ["all", "All (activated and not activated)"]] as const).map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2"><input type="radio" name="print-filter" value={v} checked={filter === v} onChange={() => setFilter(v)} />{label}</label>
+              ))}
+            </fieldset>
+            {scope === "range" && !range.ok ? <p role="alert" className="rounded-lg bg-red-50 p-2 font-medium text-red-900">{range.error}</p> : (
+              <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">
+                {scope === "range" && range.ok ? `${rangeLabel(range)}: ${range.count} QR${range.count === 1 ? "" : "s"} in range` : `${sheetPool.length} selected`}
+                {scope === "range" && range.ok && range.clamped && <span className="font-normal text-muted"> (end set to the last number, {ordered.length})</span>}
+                <span className="block font-normal text-ink">{plan.included.length} will be printed ({plan.unclaimed} not activated, {plan.activated} activated){plan.skipped > 0 ? `, ${plan.skipped} skipped by the filter` : ""}.</span>
+                {scope === "range" && sheetPool.length > 0 && <span className="block text-xs font-normal text-muted" translate="no">First: No. {noOf.get(sheetPool[0].token)} {formatSerial(sheetPool[0].token)} · Last: No. {noOf.get(sheetPool[sheetPool.length - 1].token)} {formatSerial(sheetPool[sheetPool.length - 1].token)}</span>}
+              </p>
+            )}
+            {copies === null ? <p className="text-xs text-muted">Loading activation codes…</p> : plan.needNew.length > 0 ? (
+              <p className="rounded-lg bg-amber-50 p-2 text-amber-900"><strong>{plan.needNew.length}</strong> not-activated QR(s) have no stored activation code (created before codes were kept). They get a <strong>new code</strong> for the tear-off strip and their old code stops working.</p>
+            ) : (
+              <p className="text-xs text-muted">Cards show each QR&apos;s current activation code. No code is changed.</p>
+            )}
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" disabled={busy} onClick={() => setSheetOpen(false)}>Cancel</Button>
+              <Button variant="secondary" className="flex-1" disabled={!sheetValid || plan.included.length === 0 || copies === null || busy} onClick={() => void confirmSheet("pdf")}><FileDown className="h-4 w-4" />Download PDF</Button>
+              <Button className="flex-1" disabled={!sheetValid || plan.included.length === 0 || copies === null || busy} loading={busy} onClick={() => void confirmSheet("print")}><Printer className="h-4 w-4" />Print</Button>
+            </div>
           </div>
         )}
       </Dialog>

@@ -16,6 +16,17 @@ export interface GeneratedItem { token: string; code: string }
 const putAdminCode = (batch: ReturnType<typeof writeBatch>, token: string, code: string, hash: string, adminUid: string) =>
   batch.set(ref.adminCode(token), { code, hash, updatedAt: serverTimestamp(), updatedBy: adminUid });
 
+/** Every readable code copy (admin-only collection `adminCodes`), keyed by QR token. Empty when none exist. */
+export async function getAdminCodes(): Promise<Map<string, { code: string; hash: string }>> {
+  const snap = await getDocs(col.adminCodes());
+  const out = new Map<string, { code: string; hash: string }>();
+  for (const d of snap.docs) {
+    const v = d.data() as { code?: unknown; hash?: unknown };
+    if (typeof v.code === "string" && typeof v.hash === "string") out.set(d.id, { code: v.code, hash: v.hash });
+  }
+  return out;
+}
+
 /** Create unclaimed QR records + one-time activation codes. The plain code is returned for printing and kept in the admin-only `adminCodes` copy. */
 export async function generateBatch(count: number, adminUid: string): Promise<{ batchId: string; items: GeneratedItem[] }> {
   if (![1, 10, 50, 100].includes(count)) throw new Error("Unsupported batch size.");
