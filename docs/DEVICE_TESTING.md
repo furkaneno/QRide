@@ -68,6 +68,8 @@ Send yourself these two links (Notes, Telegram, anything), open them on the VISI
 
 ## iPhone opens WhatsApp but not the chat (Android works): link-style switch
 Open the QR page with a test suffix and press the green button each time:
-- `https://<your-domain>/q/<token>`          default: api.whatsapp.com/send/?text&username=…&type=username&app_absent=0
-- `https://<your-domain>/q/<token>?wa=wame`   https://wa.me/<username>
+- `https://<your-domain>/q/<token>`             default (iPhone: wa.me/<username>; Android/desktop: api.whatsapp.com/send/?text&username=…&type=username&app_absent=0)
+- `https://<your-domain>/q/<token>?wa=api`      api.whatsapp.com/send/?text&username=…&type=username&app_absent=0
+- `https://<your-domain>/q/<token>?wa=wame`     https://wa.me/<username>
+- `https://<your-domain>/q/<token>?wa=scheme`   whatsapp://send/?text&username=…&type=username&app_absent=0
 Also check in the iPhone's own WhatsApp: New chat > search the owner's exact username. If it is not found, or asks for a username key, the problem is the owner's account setting, not the link.

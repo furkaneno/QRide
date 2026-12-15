@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseQrId, formatCode, generateActivationCode, generateQrToken, hashCode, isValidCodeShape, isValidTokenShape, normalizeCode } from "@/lib/token";
 import { cleanMessage, normalizeUsername, validateUsername, validateWhatsappLink } from "@/lib/validation";
-import { buildContactLink, usernameChatUrl } from "@/lib/whatsapp-service";
+import { buildContactLink, defaultStyleFor, parseStyle, usernameChatUrl } from "@/lib/whatsapp-service";
 
 describe("tokens", () => {
   it("generates unique, well-formed QR tokens", () => {
@@ -55,6 +55,14 @@ describe("contact link construction", () => {
     expect(usernameChatUrl("@Sureyya.Erenazra", undefined, "wame")).toBe("https://wa.me/sureyya.erenazra");
     expect(buildContactLink({ username: "furkan34", message, style: "wame" })).toEqual({ kind: "username-link", url: "https://wa.me/furkan34" });
     expect(buildContactLink({ username: "furkan34", message }).url).toBe(NAME_URL("furkan34"));
+  });
+  it("link styles: scheme form, per-platform defaults, and safe parsing of the test switch", () => {
+    expect(usernameChatUrl("sureyya.eren1", undefined, "scheme")).toBe("whatsapp://send/?text&username=sureyya.eren1&type=username&app_absent=0");
+    expect(defaultStyleFor("ios")).toBe("wame");
+    expect(defaultStyleFor("android")).toBe("api");
+    expect(defaultStyleFor("desktop")).toBe("api");
+    expect(parseStyle("wame")).toBe("wame"); expect(parseStyle("api")).toBe("api"); expect(parseStyle("scheme")).toBe("scheme");
+    expect(parseStyle("x")).toBeNull(); expect(parseStyle(null)).toBeNull(); expect(parseStyle("")).toBeNull();
   });
   it("works for any valid username: leading @ stripped, lower-cased, dots and underscores kept", () => {
     expect(usernameChatUrl("@Sureyya.Erenazra")).toBe("https://api.whatsapp.com/send/?text&username=sureyya.erenazra&type=username&app_absent=0");

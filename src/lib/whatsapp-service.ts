@@ -3,11 +3,9 @@ import { cleanMessage, normalizeUsername, validateUsername, validateWhatsappLink
 /**
  * ALL WhatsApp URL knowledge lives here.
  *
- *  1. A valid username ALWAYS wins:
- *       https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0
- *     This is the exact pattern that opens the owner's chat on real iPhone / Android devices. `text` is intentionally
- *     EMPTY (just like the reference link): the message is copied to the clipboard and the visitor pastes it.
- *     Only change usernameChatUrl() if WhatsApp changes this format.
+ *  1. A valid username ALWAYS wins. Android / desktop: https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0
+ *     (verified on real devices); iPhone: https://wa.me/<user> (see UsernameLinkStyle). `text` stays EMPTY: the message is
+ *     copied to the clipboard and the visitor pastes it. Only change usernameChatUrl() if WhatsApp changes these formats.
  *  2. Only when there is no usable username (cannot happen for activated QRs, usernames are required) the owner's own
  *     validated https://wa.me/… link is used, with the message in ?text=.
  *  3. Otherwise no chat URL exists: the page copies the message and opens the WhatsApp home screen (see whatsapp-launch.ts).
@@ -30,18 +28,26 @@ export type ContactResolution =
 export const INCLUDE_TEXT_IN_USERNAME_LINK = false;
 
 /**
- * "api" (default): https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0
- * "wame": https://wa.me/<user>, the short form WhatsApp's help page documents.
- * Only the default is used in production. The visitor page accepts `?wa=wame` in the address bar so a link style can be
- * tried on a real iPhone / Android without redeploying (see docs/DEVICE_TESTING.md).
+ * "api":    https://api.whatsapp.com/send/?text&username=<user>&type=username&app_absent=0
+ *           Verified by the product owner on Android and on desktop (opens the exact username chat). On an iPhone the
+ *           WhatsApp app opened but stayed on its home screen.
+ * "wame":   https://wa.me/<user>, the username link format WhatsApp's own help page documents ("Your username creates a
+ *           direct link (wa.me/YourUsername)"). This is the link the iPhone app itself produces and understands.
+ * "scheme": whatsapp://send/?text&username=<user>&type=username&app_absent=0 (the same query as "api" through the app's own URL scheme)
+ *
+ * Defaults (defaultStyleFor): iPhone / iPad -> "wame", everything else -> "api".
+ * The visitor page accepts `?wa=api|wame|scheme` in the address bar to try another style on a real phone without redeploying.
  */
-export type UsernameLinkStyle = "api" | "wame";
+export type UsernameLinkStyle = "api" | "wame" | "scheme";
+export const defaultStyleFor = (platform: "ios" | "android" | "desktop"): UsernameLinkStyle => (platform === "ios" ? "wame" : "api");
+export const parseStyle = (v: string | null | undefined): UsernameLinkStyle | null => (v === "api" || v === "wame" || v === "scheme" ? v : null);
 
 export function usernameChatUrl(username?: string | null, message?: string, style: UsernameLinkStyle = "api"): string | null {
   if (!username) return null;
   const u = validateUsername(username);
   if (!u.ok) return null;
   if (style === "wame") return `https://wa.me/${encodeURIComponent(u.value)}`;
+  if (style === "scheme") return `whatsapp://send/?text&username=${encodeURIComponent(u.value)}&type=username&app_absent=0`;
   const text = INCLUDE_TEXT_IN_USERNAME_LINK && message ? `text=${encodeURIComponent(cleanMessage(message))}` : "text";
   return `https://api.whatsapp.com/send/?${text}&username=${encodeURIComponent(u.value)}&type=username&app_absent=0`;
 }

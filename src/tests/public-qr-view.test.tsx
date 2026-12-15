@@ -33,11 +33,12 @@ const openLink = () => screen.getByRole("link", { name: /open whatsapp/i });
 
 const UA = { iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36", desktop: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36" };
 const setUA = (ua: string) => Object.defineProperty(window.navigator, "userAgent", { value: ua, configurable: true });
-beforeEach(() => { taps = []; document.addEventListener("click", onDocClick); sessionStorage.clear(); localStorage.clear(); replace.mockReset(); window.history.replaceState(null, "", "/"); getPublicQr.mockReset(); openExternal.mockReset(); openNewTab.mockReset(); copyText.mockReset(); copyText.mockResolvedValue(true); setUA(UA.iphone); });
+beforeEach(() => { taps = []; document.addEventListener("click", onDocClick); sessionStorage.clear(); localStorage.clear(); replace.mockReset(); window.history.replaceState(null, "", "/"); getPublicQr.mockReset(); openExternal.mockReset(); openNewTab.mockReset(); copyText.mockReset(); copyText.mockResolvedValue(true); setUA(UA.android); });
 afterEach(() => { document.removeEventListener("click", onDocClick); cleanup(); });
 
 describe("public QR page", () => {
-  const NAME_URL = "https://api.whatsapp.com/send/?text&username=furkan34&type=username&app_absent=0";
+  const NAME_URL = "https://api.whatsapp.com/send/?text&username=furkan34&type=username&app_absent=0"; // Android / desktop
+  const WAME_URL = "https://wa.me/furkan34";                                                          // iPhone
   it("active + owner wa.me link on file: the button STILL opens the owner's USERNAME chat (the old wa.me route opened the visitor's own home screen)", async () => {
     getPublicQr.mockResolvedValue(base); // base carries whatsappLink: https://wa.me/furkan34
     render(<PublicQrView token={TOKEN} />);
@@ -78,6 +79,7 @@ describe("public QR page", () => {
   });
   it.each(["iphone", "android"] as const)("username only on %s: copies the message, opens the owner's chat by username (message NOT in the URL), tells the visitor to paste", async (ua) => {
     setUA(UA[ua]);
+    const EXPECTED = ua === "iphone" ? WAME_URL : NAME_URL;
     getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
     render(<PublicQrView token={TOKEN} />);
     await screen.findByText("@furkan34");
@@ -85,10 +87,10 @@ describe("public QR page", () => {
     await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
     await user.click(openLink());
     expect(copyText).toHaveBeenCalledWith("Your headlights appear to be on.");
-    expect(openLink().getAttribute("href")).toBe(NAME_URL);
+    expect(openLink().getAttribute("href")).toBe(EXPECTED);
     expect(openLink().getAttribute("target")).toBeNull(); // same tab: the phone hands the link to the WhatsApp app
-    expect(navigated().map((t) => t.href)).toEqual([NAME_URL]);
-    expect(NAME_URL).not.toMatch(/headlights|whatsapp:\/\/send|phone=/);
+    expect(navigated().map((t) => t.href)).toEqual([EXPECTED]);
+    expect(EXPECTED).not.toMatch(/headlights|phone=/);
     expect(await screen.findByText(/message copied to your clipboard/i)).toBeTruthy();
   });
   it("username only on desktop: the same chat URL in a NEW tab, and no WhatsApp Web button anywhere", async () => {
@@ -107,17 +109,32 @@ describe("public QR page", () => {
     expect(screen.queryByText(/whatsapp web/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /web/i })).toBeNull();
   });
-  it("test switch: ?wa=wame makes the same button use https://wa.me/<username>; without it the default URL is used", async () => {
+  it("iPhone defaults to https://wa.me/<username>; Android and desktop keep the api.whatsapp.com URL", async () => {
     getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
-    window.history.replaceState(null, "", `/q/${TOKEN}?wa=wame`);
-    const { unmount } = render(<PublicQrView token={TOKEN} />);
-    await screen.findByText("@furkan34");
-    expect(openLink().getAttribute("href")).toBe("https://wa.me/furkan34");
-    unmount();
-    window.history.replaceState(null, "", `/q/${TOKEN}`);
+    for (const [ua, url] of [["iphone", WAME_URL], ["android", NAME_URL], ["desktop", NAME_URL]] as const) {
+      setUA(UA[ua]);
+      const { unmount } = render(<PublicQrView token={TOKEN} />);
+      await screen.findByText("@furkan34");
+      expect(openLink().getAttribute("href")).toBe(url);
+      unmount();
+    }
+  });
+  it("test switch: ?wa=api|wame|scheme overrides the style on any phone", async () => {
+    getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
+    const expected = { api: NAME_URL, wame: WAME_URL, scheme: "whatsapp://send/?text&username=furkan34&type=username&app_absent=0" } as const;
+    for (const [ua, wa] of [["iphone", "api"], ["android", "wame"], ["iphone", "scheme"]] as const) {
+      setUA(UA[ua]);
+      window.history.replaceState(null, "", `/q/${TOKEN}?wa=${wa}`);
+      const { unmount } = render(<PublicQrView token={TOKEN} />);
+      await screen.findByText("@furkan34");
+      expect(openLink().getAttribute("href")).toBe(expected[wa]);
+      unmount();
+    }
+    window.history.replaceState(null, "", `/q/${TOKEN}?wa=nonsense`);
+    setUA(UA.android);
     render(<PublicQrView token={TOKEN} />);
     await screen.findByText("@furkan34");
-    expect(openLink().getAttribute("href")).toBe(NAME_URL);
+    expect(openLink().getAttribute("href")).toBe(NAME_URL); // unknown values are ignored
   });
   it("the username URL always wins over an owner link (no wa.me URL is ever opened while a username exists)", async () => {
     getPublicQr.mockResolvedValue(base);
@@ -355,7 +372,7 @@ describe("public QR page", () => {
   });
   it("Turkish: after 'WhatsApp'ı Aç' only the short '✓ Mesaj panonuza kopyalandı.' notice appears (no fallback box, no extra buttons)", async () => {
     localStorage.setItem("qride-lang", "tr");
-    setUA(UA.iphone);
+    setUA(UA.android);
     getPublicQr.mockResolvedValue({ ...base, whatsappLink: null });
     render(<LangProvider><PublicQrView token={TOKEN} /></LangProvider>);
     await screen.findByText("@furkan34");
@@ -379,7 +396,7 @@ describe("public QR page", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("radio", { name: /headlights appear to be on/i }));
     await user.click(openLink());
-    expect(navigated().map((t) => t.href)).toEqual([NAME_URL]); // same tick as the tap
+    expect(navigated().map((t) => t.href)).toEqual([WAME_URL]); // same tick as the tap
     expect(copyText).toHaveBeenCalledTimes(1);                   // copy started inside the same tap
     expect(openExternal).not.toHaveBeenCalled();
   });

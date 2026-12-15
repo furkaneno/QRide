@@ -12,7 +12,7 @@ import { isValidTokenShape } from "@/lib/token";
 import { openExternal } from "@/lib/navigate";
 import { copyText } from "@/lib/utils";
 import { cleanMessage } from "@/lib/validation";
-import { buildContactLink, displayUsername } from "@/lib/whatsapp-service";
+import { buildContactLink, defaultStyleFor, displayUsername, parseStyle } from "@/lib/whatsapp-service";
 import { detectPlatform, planLaunch } from "@/lib/whatsapp-launch";
 import type { PublicQr } from "@/types";
 import { Button, Card, linkButtonClass, Skeleton } from "@/components/ui";
@@ -99,10 +99,10 @@ function ContactForm({ qr }: { qr: PublicQr }) {
 
   useEffect(() => { setCopyState(null); }, [message]); // a changed message makes an old "copied" notice untrue
 
-  // Test switch only: /q/<token>?wa=wame tries the wa.me/<username> form. Without it the default (api.whatsapp.com) is used.
-  const style = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("wa") === "wame" ? "wame" : "api";
-  const contact = buildContactLink({ username, whatsappLink: qr.whatsappLink, message, style });
   const platform = typeof navigator === "undefined" ? "desktop" : detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
+  // iPhone uses wa.me/<username>, Android / desktop the api.whatsapp.com URL. `?wa=api|wame|scheme` overrides it for testing on a real phone.
+  const override = typeof window === "undefined" ? null : parseStyle(new URLSearchParams(window.location.search).get("wa"));
+  const contact = buildContactLink({ username, whatsappLink: qr.whatsappLink, message, style: override ?? defaultStyleFor(platform) });
   const chatPlan = contact.url ? planLaunch(platform, contact) : null;
 
   /** Checks the choice before ANY navigation; returns false (and shows why) when the visitor has not picked a message yet. */
