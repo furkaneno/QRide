@@ -1,3 +1,12 @@
+# Deploy notes (release r8)
+
+1. Deploy the website as usual.
+2. **Republish `firestore.rules`** (Firebase console > Firestore > Rules > paste all > Publish). Line 3 must read `// RULES RELEASE: r8-policies`. New: the owner may write `acceptedPoliciesAt` once. Until you publish it, accounts are created normally but the consent time is not stored.
+3. `/admin/inventory` > **Check Firestore rules** must still say OK.
+4. Open `/kvkk`, `/gizlilik` and an activation link on your phone: tick the box, create an account, then look at Firestore > `users` > your user: `acceptedPoliciesAt` should be there.
+
+---
+
 # Deploy notes (release r6)
 
 ## r6: what to do

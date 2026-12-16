@@ -48,6 +48,16 @@ describe.skipIf(!emulator)("firestore.rules", () => {
   afterAll(async () => { await env?.cleanup(); });
   beforeEach(async () => { await env.clearFirestore(); });
 
+  it("users/{uid}: acceptedPoliciesAt can be set once at consent time (server time) by the owner, never rewritten, never by someone else", async () => {
+    const u1 = F(env.authenticatedContext("u1")), u2 = F(env.authenticatedContext("u2"));
+    await assertSucceeds(setDoc(doc(u1, "users/u1"), { uid: "u1", displayName: "A", email: "a@b.co", createdAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(u2, "users/u1"), { acceptedPoliciesAt: serverTimestamp() }));          // somebody else
+    await assertFails(updateDoc(doc(u1, "users/u1"), { acceptedPoliciesAt: Timestamp.fromDate(new Date(2020, 0, 1)) })); // forged time
+    await assertFails(updateDoc(doc(u1, "users/u1"), { acceptedPoliciesAt: serverTimestamp(), email: "x@y.co" })); // other fields
+    await assertSucceeds(updateDoc(doc(u1, "users/u1"), { acceptedPoliciesAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(u1, "users/u1"), { acceptedPoliciesAt: serverTimestamp() }));          // no second write
+    await assertSucceeds(updateDoc(doc(u1, "users/u1"), { displayName: "B" }));                            // normal edits still fine
+  });
   it("anonymous visitors can get a publicQr doc but cannot list, nor read private collections", async () => {
     const code = generateActivationCode(); const hash = await seed(code);
     const db = F(env.unauthenticatedContext());

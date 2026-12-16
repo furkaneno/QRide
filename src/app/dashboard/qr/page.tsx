@@ -1,13 +1,15 @@
 "use client";
 import { QrCard } from "@/components/dashboard/qr-card";
 import { WithQr } from "@/components/dashboard/shell";
+import { useDash } from "@/hooks/use-dash";
 
 export default function MyQr() {
+  const { t } = useDash();
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight text-forest">My QR Code</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-forest">{t.myQr.title}</h1>
       <WithQr>{(qr) => <QrCard qr={qr} />}</WithQr>
-      <p className="text-sm text-muted">Print the PNG or SVG at least 3 cm wide, on a light background. The QR never contains your username, so changing it later doesn&apos;t affect the printed code.</p>
+      <p className="text-sm text-muted">{t.myQr.note}</p>
     </>
   );
 }

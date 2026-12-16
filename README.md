@@ -78,6 +78,14 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - **Brand:** the site, cards, Excel sheet and file names are called **QRwith**. The logo sits on a white tile; the line under the message box is gone (site header, favicon, apple icon, `public/logo.svg`, `public/icon-512.png`, cards). Internal keys keep their old names on purpose (`qride-lang`, `qride-draft-*`, the activation-code hash salt) so nobody loses their language setting and no existing code stops working.
 - **Print sheet** (one button; "QR sheet PDF" and "CSV" are removed): choose a number range or the selected rows, then **Not activated only** (default), **Activated only** or **All**, then **Print** or **Download PDF**. There is no confirmation tick. QRs with a readable code are printed with their existing code and nothing is changed. Only not-activated QRs that have no usable copy (created before r6) get a new code (old one revoked), and the dialog says how many. Inventory Excel now fills the `activation_code` column for every QR that has a readable copy.
 
+## 4i. Release r8 notes
+
+- **Legal texts.** The full Turkish *KVKK Aydınlatma Metni* and *Gizlilik Politikası* live in `src/config/legal.ts` and are shown on `/kvkk` and `/gizlilik` (linked from every footer). `/privacy` redirects to `/gizlilik`. `/terms` is still the short English template. Edit the texts only in `src/config/legal.ts`; get them reviewed by a lawyer and keep them in line with what the app really stores (see the note about `adminCodes` below).
+- **Consent checkbox.** The create-account form (the activation step with Name / Email / Password, and the "Create account" tab on `/login`) has a mandatory checkbox: "Aydınlatma Metni ve Gizlilik Politikası’nı okudum, kabul ediyorum." Both names open the full text in a viewer without leaving the form (reading does not tick the box). Submission is blocked until it is ticked. Log in and the visitor pages have no checkbox. The moment is stored as `acceptedPoliciesAt` on `users/{uid}` (a second, best-effort write, so sign-up works even before the new rules are published).
+- **Rules r8-policies:** `users/{uid}` may get `acceptedPoliciesAt` once, equal to the server time, written by its owner. **Republish `firestore.rules`** so the timestamp is actually stored.
+- **Dashboard in two languages.** EN / TR switch in the dashboard sidebar and mobile header (same stored choice as the rest of the site). Texts: `src/config/dashboard-i18n.ts`. The Help page no longer tells owners to paste a wa.me link.
+- **Documentation gap to fix in the legal text:** since r6 a readable copy of each activation code is kept in the admin-only `adminCodes` collection; the KVKK text still says only hashes are kept. Ask your lawyer to add one sentence.
+
 ## 4d. One QR, two behaviours (how it is wired)
 
 The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:

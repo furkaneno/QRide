@@ -10,6 +10,7 @@ import { WithQr } from "@/components/dashboard/shell";
 import { useDashboard } from "@/components/dashboard/provider";
 import { Button, Card, Dialog } from "@/components/ui";
 import { useAuth } from "@/hooks/use-auth";
+import { useDash } from "@/hooks/use-dash";
 import { cancelTransfer, startTransfer } from "@/lib/activation-service";
 import { friendlyError } from "@/lib/firestore";
 import { updateProfileFields } from "@/lib/qr-service";
@@ -19,9 +20,10 @@ import { TRANSFER_VALIDITY_DAYS } from "@/config/site";
 import type { OwnedQr } from "@/types";
 
 export default function Settings() {
+  const { t } = useDash();
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight text-forest">QR Settings</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-forest">{t.settings.title}</h1>
       <WithQr>{(qr) => <><ProfileForm key={qr.token + (qr.profile?.whatsappUsername ?? "")} qr={qr} /><Transfer qr={qr} /></>}</WithQr>
     </>
   );
@@ -29,19 +31,20 @@ export default function Settings() {
 
 function ProfileForm({ qr }: { qr: OwnedQr }) {
   const { reload } = useDashboard();
+  const { t } = useDash();
   const [busy, setBusy] = useState(false);
   const p = qr.profile;
   const form = useForm<ProfileInput>({ resolver: zodResolver(profileSchema), defaultValues: { username: p?.whatsappUsername ?? "", link: p?.whatsappLink ?? "", displayName: p?.displayName ?? "", vehicleNickname: p?.vehicleNickname ?? "", description: p?.description ?? "" } });
   async function save(v: ProfileInput) {
     setBusy(true);
-    try { await updateProfileFields(qr.token, v); await reload(); toast.success("Saved. Your printed QR still works."); }
+    try { await updateProfileFields(qr.token, v); await reload(); toast.success(t.settings.saved); }
     catch (e) { toast.error(e instanceof Error && !(e as { code?: string }).code ? e.message : friendlyError(e)); } finally { setBusy(false); }
   }
   return (
     <form onSubmit={form.handleSubmit(save)} noValidate>
       <Card className="space-y-5">
         <ProfileFields form={form} />
-        <Button type="submit" loading={busy}>Save changes</Button>
+        <Button type="submit" loading={busy}>{t.settings.save}</Button>
       </Card>
     </form>
   );
@@ -50,6 +53,7 @@ function ProfileForm({ qr }: { qr: OwnedQr }) {
 function Transfer({ qr }: { qr: OwnedQr }) {
   const { user } = useAuth();
   const { reload } = useDashboard();
+  const { t, locale } = useDash();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ code: string; expires: Date } | null>(null);
@@ -64,30 +68,30 @@ function Transfer({ qr }: { qr: OwnedQr }) {
   async function cancel() {
     if (!pending) return;
     setBusy(true);
-    try { await cancelTransfer(qr.token, pending, user!.uid); await reload(); toast.success("Transfer cancelled"); } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
+    try { await cancelTransfer(qr.token, pending, user!.uid); await reload(); toast.success(t.transfer.cancelled); } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
   }
 
   return (
     <Card className="space-y-3">
-      <div className="flex items-center gap-2 text-forest"><ArrowRightLeft className="h-5 w-5" /><h2 className="text-lg font-semibold">Sell or transfer your vehicle</h2></div>
-      <p className="text-sm text-muted">The tag stays with the vehicle. Create a one-time transfer code for the new owner. When they claim it, your username, link and profile are erased and the QR switches to them.</p>
+      <div className="flex items-center gap-2 text-forest"><ArrowRightLeft className="h-5 w-5" /><h2 className="text-lg font-semibold">{t.transfer.title}</h2></div>
+      <p className="text-sm text-muted">{t.transfer.body}</p>
       {pending ? (
-        <div className="flex flex-wrap items-center gap-3"><span className="text-sm font-medium text-amber-800">Transfer pending. Waiting for the new owner.</span><Button variant="secondary" size="sm" loading={busy} onClick={cancel}>Cancel transfer</Button></div>
+        <div className="flex flex-wrap items-center gap-3"><span className="text-sm font-medium text-amber-800">{t.transfer.pending}</span><Button variant="secondary" size="sm" loading={busy} onClick={cancel}>{t.transfer.cancel}</Button></div>
       ) : (
-        <Button variant="secondary" onClick={() => setOpen(true)}>Start transfer</Button>
+        <Button variant="secondary" onClick={() => setOpen(true)}>{t.transfer.start}</Button>
       )}
-      <Dialog open={open} onClose={() => setOpen(false)} title={result ? "Give this code to the new owner" : "Confirm transfer"}>
+      <Dialog open={open} onClose={() => setOpen(false)} title={result ? t.transfer.giveTitle : t.transfer.confirmTitle}>
         {!result ? (
           <div className="space-y-4">
-            <p className="text-sm text-ink">You confirm that you are handing this QR to a new owner. Your details will be removed once they claim it. Valid for {TRANSFER_VALIDITY_DAYS} days.</p>
-            <div className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setOpen(false)}>Not now</Button><Button className="flex-1" loading={busy} onClick={start}>Confirm and create code</Button></div>
+            <p className="text-sm text-ink">{t.transfer.confirmBody(TRANSFER_VALIDITY_DAYS)}</p>
+            <div className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => setOpen(false)}>{t.transfer.notNow}</Button><Button className="flex-1" loading={busy} onClick={start}>{t.transfer.confirm}</Button></div>
           </div>
         ) : (
           <div className="space-y-4">
             <p className="rounded-xl bg-mint p-4 text-center font-mono text-xl font-semibold tracking-wider text-forest" translate="no">{result.code}</p>
-            <p className="text-sm text-muted">Shown only once. The new owner opens the QR link below, signs in and enters this code. Expires {result.expires.toLocaleDateString()}.</p>
+            <p className="text-sm text-muted">{t.transfer.shown(result.expires.toLocaleDateString(locale))}</p>
             <p className="break-all font-mono text-xs" translate="no">{activateUrl(qr.token)}</p>
-            <div className="grid grid-cols-2 gap-2"><CopyButton text={result.code} label="Copy code" /><CopyButton text={activateUrl(qr.token)} label="Copy link" /></div>
+            <div className="grid grid-cols-2 gap-2"><CopyButton text={result.code} label={t.transfer.copyCode} /><CopyButton text={activateUrl(qr.token)} label={t.transfer.copyLink} /></div>
           </div>
         )}
       </Dialog>

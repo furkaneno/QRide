@@ -27,7 +27,8 @@ export function SiteFooter() {
         </div>
         <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink" aria-label="Footer">
           <Link href="/#about" className="hover:text-emerald">About</Link>
-          <Link href="/privacy" className="hover:text-emerald">Privacy Policy</Link>
+          <Link href="/kvkk" className="hover:text-emerald">KVKK Aydınlatma Metni</Link>
+          <Link href="/gizlilik" className="hover:text-emerald">Gizlilik Politikası</Link>
           <Link href="/terms" className="hover:text-emerald">Terms of Service</Link>
           <Link href="/report" className="hover:text-emerald">Report abuse</Link>
           <Link href="/contact" className="hover:text-emerald">Contact</Link>

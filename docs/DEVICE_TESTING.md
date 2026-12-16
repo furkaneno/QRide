@@ -79,3 +79,8 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] Print sheet: no confirmation tick; Not activated only / Activated only / All work; Print and Download PDF both work; cards show the code
 - [ ] The printed card: logo + QRwith centred on top, "Ulaşmak için kodu tarayın", big QR; scan it with the phone camera from 20 cm and from a printed sheet
 - [ ] Site name, tab title and favicon say QRwith; logo has a white background and no line under the message box (hard-refresh once, favicons are cached)
+
+## Added in r8
+- [ ] Activation step 1: the box sits right above "Hesap Oluştur"; unticked => red message and nothing happens; tapping "Aydınlatma Metni" / "Gizlilik Politikası" opens the full text, "Kapat" returns to the form, the box stays unticked until you tick it
+- [ ] /kvkk and /gizlilik open from the footer and read well on a phone
+- [ ] Dashboard: EN / TR switch top right (phone) and bottom of the sidebar (computer); all five pages switch language
