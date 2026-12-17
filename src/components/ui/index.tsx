@@ -26,15 +26,23 @@ export const linkButtonClass = (variant: "primary" | "secondary" | "ghost" = "pr
     variant === "primary" && "bg-emerald text-white hover:bg-emerald-dark", variant === "secondary" && "border border-forest/15 bg-white text-forest hover:bg-mint/60", variant === "ghost" && "text-forest hover:bg-forest/5");
 
 type FieldProps = { label: string; error?: string; hint?: string };
+
+/** Sensible keyboard behaviour per field type (can always be overridden by the caller): no auto-capital / auto-correct for e-mail and passwords. */
+const typeDefaults = (type?: string): React.InputHTMLAttributes<HTMLInputElement> =>
+  type === "email" ? { inputMode: "email", autoCapitalize: "none", autoCorrect: "off", spellCheck: false }
+  : type === "password" ? { autoCapitalize: "none", autoCorrect: "off", spellCheck: false }
+  : {};
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & FieldProps & { prefix?: string }>(function Input({ label, error, hint, prefix, className, id, ...p }, r) {
   const auto = useId();
   const fid = id ?? p.name ?? auto;
   return (
     <div className="space-y-1.5">
       <label htmlFor={fid} className="text-sm font-medium text-ink">{label}</label>
-      <div className={cn("flex h-12 items-center rounded-xl border bg-white px-3.5 focus-within:border-emerald focus-within:ring-2 focus-within:ring-emerald/20", error ? "border-red-500" : "border-forest/15")}>
+      {/* ONE layer: the wrapper's own border turns green while typing. No halo ring, and the <input> inside has no outline. */}
+      <div className={cn("flex h-12 items-center rounded-xl border bg-white px-3.5 transition-colors", error ? "border-red-500" : "border-forest/15 focus-within:border-emerald")}>
         {prefix && <span className="mr-1 select-none text-muted">{prefix}</span>}
-        <input ref={r} id={fid} aria-invalid={!!error} className={cn("h-full w-full bg-transparent text-base outline-none placeholder:text-muted/60", className)} {...p} />
+        {/* text-base = 16 px: iOS Safari zooms the page into any smaller field */}
+        <input ref={r} id={fid} aria-invalid={!!error} {...typeDefaults(p.type)} {...p} className={cn("h-full w-full min-w-0 appearance-none bg-transparent text-base outline-none placeholder:text-muted/60", className)} />
       </div>
       {hint && !error && <p className="text-xs text-muted">{hint}</p>}
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
@@ -48,7 +56,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttrib
   return (
     <div className="space-y-1.5">
       <label htmlFor={fid} className="text-sm font-medium text-ink">{label}</label>
-      <textarea ref={r} id={fid} aria-invalid={!!error} className={cn("min-h-24 w-full rounded-xl border bg-white p-3.5 text-base outline-none placeholder:text-muted/60 focus:border-emerald focus:ring-2 focus:ring-emerald/20", error ? "border-red-500" : "border-forest/15", className)} {...p} />
+      <textarea ref={r} id={fid} aria-invalid={!!error} className={cn("min-h-24 w-full appearance-none rounded-xl border bg-white p-3.5 text-base outline-none transition-colors placeholder:text-muted/60", error ? "border-red-500" : "border-forest/15 focus:border-emerald", className)} {...p} />
       {hint && !error && <p className="text-xs text-muted">{hint}</p>}
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
     </div>
@@ -74,7 +82,7 @@ export function Dialog({ open, onClose, title, children, wide = false }: { open:
   if (!open) return null;
   return (
     <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-charcoal/50 p-0 sm:items-center sm:p-4" onClick={onClose} role="presentation">
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={cn("pb-safe max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-6 shadow-card sm:rounded-3xl", wide ? "max-w-2xl" : "max-w-md")}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className={cn("pb-safe max-h-[calc(92dvh-var(--kb,0px))] w-full overflow-y-auto scroll-pb-24 rounded-t-3xl bg-white p-6 shadow-card sm:rounded-3xl", wide ? "max-w-2xl" : "max-w-md")}>
         <div className="mb-4 flex items-start justify-between gap-4">
           <h2 className="text-lg font-semibold text-forest">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-muted hover:bg-forest/5"><X className="h-5 w-5" /></button>

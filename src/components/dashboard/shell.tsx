@@ -47,7 +47,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
           {qrs.length > 1 && (
             <label className="block text-sm"><span className="mr-2 font-medium">{t.qrPicker}</span>
-              <select value={selected?.token} onChange={(e) => select(e.target.value)} className="rounded-lg border border-forest/15 bg-white px-3 py-2" translate="no">
+              <select value={selected?.token} onChange={(e) => select(e.target.value)} className="rounded-lg border border-forest/15 bg-white px-3 py-2 text-base outline-none focus:border-emerald sm:text-sm" translate="no">
                 {qrs.map((q) => <option key={q.token} value={q.token}>{q.profile?.vehicleNickname || `@${q.profile?.whatsappUsername}`} · {q.token}</option>)}
               </select>
             </label>

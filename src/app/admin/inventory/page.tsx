@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { adminSetStatus, checkRules, deleteAllQrs, deleteQrs, generateBatch, getAdminCodes, isKept, listAllQrs, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
 import { generatedRows, inventoryRows } from "@/lib/export";
 import { friendlyError } from "@/lib/firestore";
+import { Segmented } from "@/components/ui/segmented";
 import { planPrint, usableCode, type CodeCopy, type PrintFilter } from "@/lib/print-plan";
 import { parseRange, rangeLabel, withSequence } from "@/lib/sequence";
 import { displayStatus, formatSerial, matchesQuery } from "@/lib/serial";
@@ -217,7 +218,7 @@ export default function Inventory() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-full max-w-xs"><Input label="Search serial or number" value={q} onChange={(e) => setQ(e.target.value)} placeholder="#UNYCSBAQPL94 or 51" autoCapitalize="characters" spellCheck={false} autoComplete="off" /></div>
             <label className="text-sm"><span className="mb-1.5 block font-medium">Order</span>
-              <select aria-label="Order" value={newestFirst ? "new" : "old"} onChange={(e) => setNewestFirst(e.target.value === "new")} className="h-12 rounded-xl border border-forest/15 bg-white px-3">
+              <select aria-label="Order" value={newestFirst ? "new" : "old"} onChange={(e) => setNewestFirst(e.target.value === "new")} className="h-12 rounded-xl border border-forest/15 bg-white px-3 text-base outline-none focus:border-emerald">
                 <option value="new">Newest first</option><option value="old">Oldest first (1, 2, 3…)</option>
               </select></label>
           </div>
@@ -314,22 +315,20 @@ export default function Inventory() {
       <Dialog open={sheetOpen} onClose={() => !busy && setSheetOpen(false)} title="Print sheet">
         {sheetOpen && (
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 rounded-xl bg-forest/5 p-1 font-medium" role="tablist" aria-label="Which QRs">
-              <button type="button" role="tab" aria-selected={scope === "range"} onClick={() => setScope("range")} className={scope === "range" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted"}>Number range</button>
-              <button type="button" role="tab" aria-selected={scope === "selected"} disabled={sel.size === 0} onClick={() => setScope("selected")} className={scope === "selected" ? "rounded-lg bg-white py-2 text-forest shadow-sm" : "py-2 text-muted disabled:opacity-40"}>Selected ({sel.size})</button>
-            </div>
+            <Segmented variant="tabs" fullWidth ariaLabel="Which QRs" value={scope} onChange={setScope}
+              options={[{ value: "range", label: "Number range" }, { value: "selected", label: `Selected (${sel.size})`, disabled: sel.size === 0 }]} />
             {scope === "range" && (
               <div className="grid grid-cols-2 gap-3">
-                <Input label="Start no." inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value)} autoComplete="off" />
-                <Input label="End no. (empty = to last)" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value)} placeholder="last" autoComplete="off" />
+                <Input label="Start no." inputMode="numeric" enterKeyHint="next" value={from} onChange={(e) => setFrom(e.target.value)} autoComplete="off" />
+                <Input label="End no. (empty = to last)" inputMode="numeric" enterKeyHint="done" value={to} onChange={(e) => setTo(e.target.value)} placeholder="last" autoComplete="off" />
               </div>
             )}
-            <fieldset className="space-y-1.5">
-              <legend className="mb-1.5 font-medium">Which cards</legend>
-              {([["unclaimed", "Not activated only"], ["activated", "Activated only"], ["all", "All (activated and not activated)"]] as const).map(([v, label]) => (
-                <label key={v} className="flex items-center gap-2"><input type="radio" name="print-filter" value={v} checked={filter === v} onChange={() => setFilter(v)} />{label}</label>
-              ))}
-            </fieldset>
+            <div className="space-y-1.5">
+              <p className="font-medium">Which cards</p>
+              <Segmented fullWidth ariaLabel="Which cards" value={filter} onChange={setFilter}
+                options={[{ value: "unclaimed", label: "Not activated" }, { value: "activated", label: "Activated" }, { value: "all", label: "All" }]} />
+              <p className="text-xs text-muted">{filter === "unclaimed" ? "Only QRs nobody has activated yet." : filter === "activated" ? "Only QRs that customers have already activated." : "Activated and not activated QRs together."}</p>
+            </div>
             {scope === "range" && !range.ok ? <p role="alert" className="rounded-lg bg-red-50 p-2 font-medium text-red-900">{range.error}</p> : (
               <p role="status" className="rounded-lg bg-mint p-2 font-medium text-forest">
                 {scope === "range" && range.ok ? `${rangeLabel(range)}: ${range.count} QR${range.count === 1 ? "" : "s"} in range` : `${sheetPool.length} selected`}

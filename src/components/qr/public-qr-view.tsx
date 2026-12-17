@@ -160,7 +160,7 @@ function ContactForm({ qr }: { qr: PublicQr }) {
         {choice === "custom" && (
           <div className="space-y-1">
             <textarea value={custom} onChange={(e) => setCustom(e.target.value.slice(0, MAX_CUSTOM_MESSAGE))} placeholder={t.placeholder} aria-label={t.custom} maxLength={MAX_CUSTOM_MESSAGE} rows={4}
-              className="w-full rounded-xl border border-forest/15 bg-white p-3.5 text-base outline-none focus:border-emerald focus:ring-2 focus:ring-emerald/20" />
+              enterKeyHint="enter" className="w-full appearance-none rounded-xl border border-forest/15 bg-white p-3.5 text-base outline-none transition-colors focus:border-emerald" />
             <p className="text-right text-xs text-muted">{custom.length}/{MAX_CUSTOM_MESSAGE} {t.chars}</p>
           </div>
         )}

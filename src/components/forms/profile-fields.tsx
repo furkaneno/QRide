@@ -23,13 +23,13 @@ export function ProfileFields({ form, withOptional = true }: { form: UseFormRetu
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <Input label={t.user} prefix="@" placeholder={t.userPh} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" error={errors.username?.message} {...register("username")} />
+        <Input label={t.user} prefix="@" placeholder={t.userPh} inputMode="text" enterKeyHint="next" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" error={errors.username?.message} {...register("username")} />
         <p className="flex gap-1.5 text-xs text-muted"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{t.userHint}</p>
       </div>
       {withOptional && (
         <>
-          <Input label={t.name} placeholder={t.namePh} error={errors.displayName?.message} {...register("displayName")} />
-          <Input label={t.nick} placeholder={t.nickPh} error={errors.vehicleNickname?.message} {...register("vehicleNickname")} />
+          <Input label={t.name} placeholder={t.namePh} autoComplete="nickname" enterKeyHint="next" error={errors.displayName?.message} {...register("displayName")} />
+          <Input label={t.nick} placeholder={t.nickPh} autoComplete="off" enterKeyHint="next" error={errors.vehicleNickname?.message} {...register("vehicleNickname")} />
           <Textarea label={t.desc} rows={2} placeholder={t.descPh} error={errors.description?.message} {...register("description")} />
         </>
       )}

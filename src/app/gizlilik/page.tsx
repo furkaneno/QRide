@@ -1,14 +1,8 @@
 import type { Metadata } from "next";
-import { DocPage } from "@/components/layout/doc-page";
-import { LegalDocument } from "@/components/legal/legal-document";
-import { GIZLILIK } from "@/config/legal";
+import { LegalPage } from "@/components/legal/legal-page";
 
-export const metadata: Metadata = { title: "Gizlilik Politikası", description: "QRwith Gizlilik Politikası: hangi bilgileri topluyoruz, nerede tutuyoruz ve telefon numaranız nasıl korunuyor." };
+export const metadata: Metadata = { title: "Gizlilik Politikası / Privacy Policy", description: "QRwith Gizlilik Politikası ve İngilizce çevirisi: hangi bilgileri topluyoruz, nerede tutuyoruz ve telefon numaranız nasıl korunuyor." };
 
 export default function Page() {
-  return (
-    <DocPage title={GIZLILIK.title}>
-      <LegalDocument doc={GIZLILIK} />
-    </DocPage>
-  );
+  return <LegalPage id="gizlilik" />;
 }

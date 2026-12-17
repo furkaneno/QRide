@@ -225,7 +225,7 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
     const dlg = await openSheet();
     expect(within(dlg).getByLabelText("Start no.")).toHaveProperty("value", "1");
     expect(within(dlg).getByLabelText(/end no\./i)).toHaveProperty("value", "");
-    expect((within(dlg).getByLabelText(/^not activated only$/i) as HTMLInputElement).checked).toBe(true);
+    expect(within(dlg).getByRole("button", { name: "Not activated" }).getAttribute("aria-pressed")).toBe("true");
     const st = within(dlg).getByRole("status").textContent!;
     expect(st).toMatch(/1 – Last: 7 QRs in range/);
     expect(st).toMatch(/3 will be printed \(3 not activated, 0 activated\), 4 skipped by the filter/);
@@ -233,9 +233,9 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
   });
   it("the filter switches between not activated only, activated only and all", async () => {
     const dlg = await openSheet(); const user = userEvent.setup();
-    await user.click(within(dlg).getByLabelText(/^activated only$/i));
+    await user.click(within(dlg).getByRole("button", { name: "Activated" }));
     expect(within(dlg).getByRole("status").textContent).toMatch(/4 will be printed \(0 not activated, 4 activated\), 3 skipped by the filter/);
-    await user.click(within(dlg).getByLabelText(/^all \(/i));
+    await user.click(within(dlg).getByRole("button", { name: "All" }));
     expect(within(dlg).getByRole("status").textContent).toMatch(/7 will be printed \(3 not activated, 4 activated\)\./);
     expect(within(dlg).getByRole("status").textContent).not.toMatch(/skipped/);
   });
@@ -299,7 +299,7 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
   it("activated QRs can be printed too: their stored code is shown, otherwise the strip stays masked (no code invented, nothing reissued)", async () => {
     svc.getAdminCodes.mockResolvedValue(new Map([copy(R.c, "CCCC CCCC CCCC CCCC")]));
     const dlg = await openSheet(); const user = userEvent.setup();
-    await user.click(within(dlg).getByLabelText(/^activated only$/i));
+    await user.click(within(dlg).getByRole("button", { name: "Activated" }));
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
     expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
@@ -312,7 +312,7 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
   it("'All' prints activated and not-activated QRs together, in number order", async () => {
     svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "B"), copy(R.a, "A"), copy(R.c, "C")]));
     const dlg = await openSheet(); const user = userEvent.setup();
-    await user.click(within(dlg).getByLabelText(/^all \(/i));
+    await user.click(within(dlg).getByRole("button", { name: "All" }));
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
     const inputs = stk.renderStickers.mock.calls[0][0] as { token: string }[];

@@ -149,7 +149,7 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
         {owned && (
           <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
             <h3 className="font-semibold text-forest">WhatsApp details</h3>
-            <Input label="WhatsApp username" prefix="@" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" spellCheck={false} />
+            <Input label="WhatsApp username" prefix="@" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} />
             <p className="text-xs text-muted">Visitors are always sent to this username&apos;s chat.</p>
             <Button size="sm" loading={busy === "profile"} onClick={() => run("profile", () => adminUpdateProfile(record.token, { username }), "WhatsApp details saved")}>Save details</Button>
           </section>
@@ -158,7 +158,7 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
         <section className="space-y-3 rounded-2xl border border-forest/10 p-4">
           <h3 className="font-semibold text-forest">Status</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as QrStatus)} className="h-10 rounded-xl border border-forest/15 bg-white px-3">
+            <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as QrStatus)} className="h-10 rounded-xl border border-forest/15 bg-white px-3 text-base outline-none focus:border-emerald sm:text-sm">
               {statusOptions.map((s) => <option key={s} value={s}>{s === "inactive" ? "Deactivated" : s[0].toUpperCase() + s.slice(1)}</option>)}
             </select>
             <Button size="sm" disabled={status === record.status} loading={busy === "status"} onClick={() => run("status", () => adminSetStatus(record.token, status, uid), "Status updated")}>Update status</Button>

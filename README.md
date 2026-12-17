@@ -86,6 +86,18 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - **Dashboard in two languages.** EN / TR switch in the dashboard sidebar and mobile header (same stored choice as the rest of the site). Texts: `src/config/dashboard-i18n.ts`. The Help page no longer tells owners to paste a wa.me link.
 - **Documentation gap to fix in the legal text:** since r6 a readable copy of each activation code is kept in the admin-only `adminCodes` collection; the KVKK text still says only hashes are kept. Ask your lawyer to add one sentence.
 
+## 4j. Release r9 notes
+
+- **Everything switches language with the EN / TR pill**: footer (links, disclaimer, copyright), `/terms`, `/contact`, `/report`, and the written legal texts. `/kvkk` and `/gizlilik` show the Turkish originals or the English translations (`KVKK_EN`, `GIZLILIK_EN` in `src/config/legal.ts`; keep both languages in step when you edit). The consent checkbox viewer opens the text in the current language; link names: *Aydınlatma Metni / Gizlilik Politikası* (TR) and *KVKK Privacy Notice / Privacy Policy* (EN). Document pages now have the language switch in their header.
+- **One look for switches** (`src/components/ui/segmented.tsx`): rounded pill, the chosen option on a raised white pill with a small green mark. Used by the language switch (every page and the dashboard), the Create account / Log in tabs, and the admin Print sheet dialog (Number range / Selected and Not activated / Activated / All).
+- **Footer credit:** "Developed by @FurkanUzunabdullah" under the copyright line.
+
+## 4k. Release r10 notes (inputs and the phone keyboard)
+
+- **No second green box.** The global rule `:focus-visible { outline: 2px solid green }` was drawn on the `<input>` inside the field's rounded wrapper (on iOS Safari it also applies to text fields), on top of the wrapper's own halo ring: that was the square box inside the rounded one. Now (`globals.css`, `@layer base`) text fields (`input`, `textarea`, `select`, not checkboxes) get no outline, and every field highlights with one thing only: its own border turns green. No ring anywhere on text fields. Buttons, links and checkboxes keep their keyboard focus ring.
+- **Keyboard and autofill bar.** `src/components/layout/keyboard-assist.tsx` measures the keyboard (visual viewport) into the CSS variable `--kb`; the page gets that much extra bottom room (`body { padding-bottom: var(--kb) }`, `scroll-padding-bottom`), dialogs shrink to fit above the keyboard, and a focused field is scrolled to the middle of the visible area once the keyboard is up. Android Chrome additionally resizes the page itself (`interactiveWidget: "resizes-content"`).
+- **Field attributes.** Fields are 16 px (no iOS zoom). E-mail: `type=email`, `autocomplete=email`, no auto-capitalise / auto-correct; passwords: `new-password` when creating an account, `current-password` when logging in; name: `autocomplete=name`; username / codes: no autofill, auto-correct or capitals; keyboard "next / go" keys on the account form. Defaults per type live in `Input` (`src/components/ui/index.tsx`).
+
 ## 4d. One QR, two behaviours (how it is wired)
 
 The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:

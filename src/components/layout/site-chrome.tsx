@@ -2,39 +2,53 @@
 import Link from "next/link";
 import { useLang } from "@/hooks/use-lang";
 import { SITE } from "@/config/site";
+import { Segmented } from "@/components/ui/segmented";
 import { Logo } from "./logo";
-import { cn } from "@/lib/utils";
 
 export function LangToggle({ light = false }: { light?: boolean }) {
   const { lang, setLang } = useLang();
   return (
-    <div className={cn("inline-flex rounded-lg p-0.5 text-xs font-medium", light ? "bg-white/10" : "bg-forest/5")} role="group" aria-label="Language">
-      {(["en", "tr"] as const).map((l) => (
-        <button key={l} onClick={() => setLang(l)} aria-pressed={lang === l}
-          className={cn("rounded-md px-2.5 py-1 uppercase", lang === l ? "bg-white text-forest shadow-sm" : light ? "text-white/70" : "text-muted")}>{l}</button>
-      ))}
-    </div>
+    <Segmented ariaLabel="Language" size="sm" uppercase light={light} value={lang} onChange={setLang}
+      options={[{ value: "en", label: "en" }, { value: "tr", label: "tr" }]} />
   );
 }
 
+const FOOTER = {
+  en: {
+    disclaimer: `${SITE.name} is an independent product and is not affiliated with, endorsed by, or sponsored by WhatsApp or Meta.`,
+    about: "About", kvkk: "KVKK Privacy Notice", privacy: "Privacy Policy", terms: "Terms of Service", report: "Report abuse", contact: "Contact", nav: "Footer",
+    rights: "All rights reserved.", developed: "Developed by",
+  },
+  tr: {
+    disclaimer: `${SITE.name} bağımsız bir üründür; WhatsApp veya Meta ile bağlantılı değildir, onlar tarafından onaylanmamış veya desteklenmemiştir.`,
+    about: "Hakkında", kvkk: "KVKK Aydınlatma Metni", privacy: "Gizlilik Politikası", terms: "Kullanım Şartları", report: "Kötüye kullanımı bildir", contact: "İletişim", nav: "Alt menü",
+    rights: "Tüm hakları saklıdır.", developed: "Geliştiren",
+  },
+} as const;
+
 export function SiteFooter() {
+  const { lang } = useLang();
+  const t = FOOTER[lang];
   return (
     <footer className="border-t border-forest/10 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
           <Logo />
-          <p className="max-w-xs text-sm text-muted">{SITE.name} is an independent product and is not affiliated with, endorsed by, or sponsored by WhatsApp or Meta.</p>
+          <p className="max-w-xs text-sm text-muted">{t.disclaimer}</p>
         </div>
-        <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink" aria-label="Footer">
-          <Link href="/#about" className="hover:text-emerald">About</Link>
-          <Link href="/kvkk" className="hover:text-emerald">KVKK Aydınlatma Metni</Link>
-          <Link href="/gizlilik" className="hover:text-emerald">Gizlilik Politikası</Link>
-          <Link href="/terms" className="hover:text-emerald">Terms of Service</Link>
-          <Link href="/report" className="hover:text-emerald">Report abuse</Link>
-          <Link href="/contact" className="hover:text-emerald">Contact</Link>
+        <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink" aria-label={t.nav}>
+          <Link href="/#about" className="hover:text-emerald">{t.about}</Link>
+          <Link href="/kvkk" className="hover:text-emerald">{t.kvkk}</Link>
+          <Link href="/gizlilik" className="hover:text-emerald">{t.privacy}</Link>
+          <Link href="/terms" className="hover:text-emerald">{t.terms}</Link>
+          <Link href="/report" className="hover:text-emerald">{t.report}</Link>
+          <Link href="/contact" className="hover:text-emerald">{t.contact}</Link>
         </nav>
       </div>
-      <div className="border-t border-forest/10 py-4 text-center text-xs text-muted">© {new Date().getFullYear()} {SITE.name}. All rights reserved.</div>
+      <div className="space-y-1 border-t border-forest/10 py-4 text-center text-xs text-muted">
+        <p>© {new Date().getFullYear()} {SITE.name}. {t.rights}</p>
+        <p>{t.developed} <span translate="no">@FurkanUzunabdullah</span></p>
+      </div>
     </footer>
   );
 }

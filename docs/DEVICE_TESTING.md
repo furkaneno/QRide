@@ -84,3 +84,16 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] Activation step 1: the box sits right above "Hesap Oluştur"; unticked => red message and nothing happens; tapping "Aydınlatma Metni" / "Gizlilik Politikası" opens the full text, "Kapat" returns to the form, the box stays unticked until you tick it
 - [ ] /kvkk and /gizlilik open from the footer and read well on a phone
 - [ ] Dashboard: EN / TR switch top right (phone) and bottom of the sidebar (computer); all five pages switch language
+
+## Added in r9
+- [ ] Language pill (EN | TR) looks the same everywhere: landing, activation, login, legal pages, dashboard; footer words change with it
+- [ ] /kvkk and /gizlilik: switch EN <-> TR, the whole text changes; same in the checkbox viewer on the activation form
+- [ ] Footer bottom shows "Developed by @FurkanUzunabdullah"
+- [ ] Admin > Print sheet: the pills work (Number range / Selected, Not activated / Activated / All)
+
+## Added in r10 (iPhone Safari + Android Chrome)
+- [ ] Tap Ad Soyad / E-posta / Şifre / WhatsApp username / the visitor's message box: only the field's own border turns green, no square box inside it, no glow around it
+- [ ] With the keyboard open you can scroll down to the "Aydınlatma Metni ve Gizlilik Politikası" checkbox and the "Hesap Oluştur" button; nothing is stuck under the keyboard or the autofill bar
+- [ ] Tapping a field near the bottom moves it up into view; closing the keyboard removes the extra room
+- [ ] Mail field opens the e-mail keyboard (@ and .), no capital first letter; password suggestions ("Passwords") appear on the password field
+- [ ] Admin: Print sheet dialog with the keyboard open still shows its buttons above the keyboard
