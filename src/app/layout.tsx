@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import { Toaster } from "sonner";
-import { KeyboardAssist } from "@/components/layout/keyboard-assist";
 import { AuthProvider } from "@/hooks/use-auth";
 import { LangProvider } from "@/hooks/use-lang";
 import { SITE } from "@/config/site";
@@ -18,8 +17,7 @@ export const metadata: Metadata = {
   other: { google: "notranslate" },
 };
 
-// interactiveWidget: Android Chrome shrinks the page itself when the keyboard opens (iOS ignores it; KeyboardAssist covers iOS)
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#123C32", interactiveWidget: "resizes-content" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#123C32" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +26,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <LangProvider>
           <AuthProvider>{children}</AuthProvider>
         </LangProvider>
-        <KeyboardAssist />
         <Toaster position="top-center" richColors />
       </body>
     </html>

@@ -137,7 +137,7 @@ function Activate({ token }: { token: string }) {
   const step = done ? 3 : user ? 2 : 1;
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col px-4 pb-safe pt-safe">
+    <main className="mx-auto flex min-h-[100svh] max-w-md flex-col px-4 pb-[40svh] pt-safe sm:pb-safe">
       <header className="flex items-center justify-between py-4"><Logo /><LangToggle /></header>
       {(status === null || loading || checkingOwner) && <div className="space-y-3"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-64" /></div>}
       {status === "missing" && <Card><h1 className="text-xl font-semibold text-forest">{t.notFound}</h1><p className="mt-1 text-sm text-muted">{t.notFoundBody}</p></Card>}

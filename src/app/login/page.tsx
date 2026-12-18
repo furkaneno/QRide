@@ -20,7 +20,7 @@ function LoginInner() {
   useEffect(() => { if (!loading && user) router.replace(next); }, [loading, user, next, router]);
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col justify-center px-4 py-8">
+    <main className="mx-auto flex min-h-[100svh] max-w-md flex-col px-4 pb-[40svh] pt-10 sm:justify-center sm:pb-8 sm:pt-8">
       <div className="mb-6 flex justify-center"><Logo /></div>
       <Card><AuthForm defaultMode="login" /></Card>
     </main>

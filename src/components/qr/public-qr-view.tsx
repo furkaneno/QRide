@@ -40,7 +40,7 @@ export function PublicQrView({ token: rawToken }: { token: string }) {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-4 pb-safe pt-safe">
+    <div className="mx-auto flex min-h-[100svh] w-full max-w-md flex-col px-4 pb-safe pt-safe">
       <header className="flex items-center justify-between py-4">
         <Logo />
         <LangToggle />

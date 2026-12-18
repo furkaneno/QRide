@@ -13,7 +13,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
   const t = T[lang];
   useEffect(() => { console.error(error); }, [error]);
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+    <main className="mx-auto flex min-h-[100svh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
       <h1 className="text-xl font-semibold text-forest">{t.title}</h1>
       <p className="text-sm text-muted">{t.body}</p>
       <button type="button" onClick={() => { reset(); window.location.reload(); }} className="inline-flex h-12 items-center justify-center rounded-xl bg-emerald px-6 text-base font-medium text-white hover:bg-emerald-dark">

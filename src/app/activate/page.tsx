@@ -28,7 +28,7 @@ export default function ActivateIndex() {
   }
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col px-4 pb-safe pt-safe">
+    <main className="mx-auto flex min-h-[100svh] max-w-md flex-col px-4 pb-[40svh] pt-safe sm:pb-safe">
       <header className="flex items-center justify-between py-4"><Logo /><LangToggle /></header>
       <div className="space-y-4">
         <div className="space-y-1.5 pt-2">

@@ -93,7 +93,7 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 
 ## Added in r10 (iPhone Safari + Android Chrome)
 - [ ] Tap Ad Soyad / E-posta / Şifre / WhatsApp username / the visitor's message box: only the field's own border turns green, no square box inside it, no glow around it
-- [ ] With the keyboard open you can scroll down to the "Aydınlatma Metni ve Gizlilik Politikası" checkbox and the "Hesap Oluştur" button; nothing is stuck under the keyboard or the autofill bar
-- [ ] Tapping a field near the bottom moves it up into view; closing the keyboard removes the extra room
+- [ ] Typing in E-posta, tapping into Şifre, switching Hesap Oluştur / Giriş Yap with the keyboard up: the page does NOT jump, flash or freeze, the header stays where it is
+- [ ] With the keyboard open you can scroll down to the checkbox and the "Hesap Oluştur" button (there is fixed room below the form)
 - [ ] Mail field opens the e-mail keyboard (@ and .), no capital first letter; password suggestions ("Passwords") appear on the password field
 - [ ] Admin: Print sheet dialog with the keyboard open still shows its buttons above the keyboard

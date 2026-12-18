@@ -32,7 +32,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const { t } = useDash();
   const logout = async () => { await signOut(); router.replace("/login"); };
   return (
-    <div className="min-h-[100dvh] lg:grid lg:grid-cols-[250px_1fr]">
+    <div className="min-h-[100svh] lg:grid lg:grid-cols-[250px_1fr]">
       <aside className="hidden border-r border-forest/10 bg-white lg:flex lg:flex-col lg:p-5">
         <Logo href="/dashboard" />
         <nav className="mt-8 flex-1 space-y-1" aria-label="Dashboard">
