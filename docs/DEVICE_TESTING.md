@@ -97,3 +97,8 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] With the keyboard open you can scroll down to the checkbox and the "Hesap Oluştur" button (there is fixed room below the form)
 - [ ] Mail field opens the e-mail keyboard (@ and .), no capital first letter; password suggestions ("Passwords") appear on the password field
 - [ ] Admin: Print sheet dialog with the keyboard open still shows its buttons above the keyboard
+
+## Added in r12
+- [ ] Phone, signed in as admin: the dashboard bottom bar shows Admin / Yönetim; it opens /admin; the header (Overview / Inventory / My dashboard) fits without sideways scrolling
+- [ ] Phone, /admin/inventory: QRs are cards; Details / Edit, Deactivate, Suspend, Revoke code, Print sheet, selecting + Delete selected all work
+- [ ] A normal (non-admin) account never sees the Admin entry

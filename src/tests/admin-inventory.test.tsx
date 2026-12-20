@@ -470,3 +470,42 @@ describe("inventory: revoke buttons and generation stay intact", () => {
     expect(screen.queryByText(/only the first 2000/i)).toBeNull();
   });
 });
+
+describe("inventory on a phone (cards instead of a wide table)", () => {
+  const setPhone = (matches: boolean) => Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: (q: string) => ({ matches: matches && q.includes("max-width: 767px"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }) });
+  afterEach(() => { delete (window as { matchMedia?: unknown }).matchMedia; });
+  const cardOf = (serial: string) => screen.getAllByTestId("qr-card").find((c) => c.textContent!.includes(serial))!;
+
+  it("on a wide screen it is still the table", async () => {
+    setPhone(false); await open();
+    expect(screen.getByRole("table")).toBeTruthy(); expect(screen.queryAllByTestId("qr-card")).toHaveLength(0);
+  });
+  it("on a phone every QR is a card with its number, serial, status, dates and ALL its actions (no sideways scrolling)", async () => {
+    setPhone(true); await open();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getAllByTestId("qr-card")).toHaveLength(7);
+    const c = cardOf("#C5Z8PQRSTUVW");
+    expect(within(c).getByTestId("seq").textContent).toBe("No. 2");
+    expect(within(c).getByText("Active")).toBeTruthy();
+    for (const n of ["Details / Edit", "Deactivate", "Suspend"]) expect(within(c).getByRole("button", { name: n })).toBeTruthy();
+    expect(within(cardOf("#UNYCSBAQPL94")).getByRole("button", { name: "Revoke code" })).toBeTruthy();
+  });
+  it("actions work from a card: Details opens the dialog, Deactivate runs, selecting feeds Print sheet and Delete selected", async () => {
+    setPhone(true); await open(); const user = userEvent.setup();
+    await user.click(within(cardOf("#C5Z8PQRSTUVW")).getByRole("button", { name: "Details / Edit" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await user.click(within(cardOf("#C5Z8PQRSTUVW")).getByRole("button", { name: "Deactivate" }));
+    await waitFor(() => expect(svc.adminSetStatus).toHaveBeenCalledWith("C5Z8PQRSTUVW", "inactive", expect.anything()));
+    await user.click(screen.getByLabelText("Select #B7Y3MNA8X92K")); await user.click(screen.getByLabelText("Select #UNYCSBAQPL94"));
+    expect(await screen.findByRole("button", { name: /delete selected/i })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /print sheet/i }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByRole("tab", { name: /selected \(2\)/i }).getAttribute("aria-selected")).toBe("true");
+  });
+  it("'Select all shown' selects every card", async () => {
+    setPhone(true); await open();
+    await userEvent.setup().click(screen.getByLabelText("Select all shown"));
+    expect(screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked).length).toBeGreaterThanOrEqual(8);
+  });
+});

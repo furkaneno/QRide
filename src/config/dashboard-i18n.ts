@@ -1,7 +1,7 @@
 /** English / Turkish texts of the owner dashboard (shell, overview, QR, settings, account, help). */
 const en = {
   nav: { overview: "Overview", myQr: "My QR Code", settings: "QR Settings", account: "Account", help: "Help & Support", admin: "Admin", logout: "Logout" },
-  navShort: { overview: "Overview", myQr: "My QR", settings: "Settings", account: "Account", help: "Help" },
+  navShort: { overview: "Overview", myQr: "My QR", settings: "Settings", account: "Account", help: "Help", admin: "Admin" },
   qrPicker: "QR:",
   empty: { title: "No QR activated yet", body: "Scan the QR on your tag and enter the activation code from the insert in the box to connect it to your account.", action: "How activation works" },
   overview: { hello: "Hello", sub: "Here is the status of your vehicle QR.", change: "Change your username or start a transfer when you sell your vehicle.", downloads: "Downloads", settings: "QR settings" },
@@ -32,7 +32,7 @@ const en = {
 
 const tr: typeof en = {
   nav: { overview: "Genel Bakış", myQr: "QR Kodum", settings: "QR Ayarları", account: "Hesap", help: "Yardım ve Destek", admin: "Yönetim", logout: "Çıkış Yap" },
-  navShort: { overview: "Genel", myQr: "QR’ım", settings: "Ayarlar", account: "Hesap", help: "Yardım" },
+  navShort: { overview: "Genel", myQr: "QR’ım", settings: "Ayarlar", account: "Hesap", help: "Yardım", admin: "Yönetim" },
   qrPicker: "QR:",
   empty: { title: "Henüz aktifleştirilmiş QR yok", body: "Etiketinizdeki QR’ı taratın ve kutudaki karttan aldığınız aktivasyon kodunu girerek hesabınıza bağlayın.", action: "Aktivasyon nasıl yapılır?" },
   overview: { hello: "Merhaba", sub: "Araç QR’ınızın durumu burada.", change: "Kullanıcı adınızı değiştirin veya aracınızı satarken devir başlatın.", downloads: "İndirmeler", settings: "QR ayarları" },

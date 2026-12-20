@@ -54,8 +54,9 @@ function Frame({ children }: { children: React.ReactNode }) {
           )}
           {children}
         </div>
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Dashboard">
+        <nav className={cn("fixed inset-x-0 bottom-0 z-30 grid border-t border-forest/10 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden", isAdmin ? "grid-cols-6" : "grid-cols-5")} aria-label="Dashboard">
           {NAV.map((n) => <Link key={n.href} href={n.href} className={cn("flex flex-col items-center gap-0.5 py-2 text-[11px]", path === n.href ? "text-emerald" : "text-muted")}><n.icon className="h-5 w-5" />{t.navShort[n.key]}</Link>)}
+          {isAdmin && <Link href="/admin" className="flex flex-col items-center gap-0.5 py-2 text-[11px] text-muted"><ShieldCheck className="h-5 w-5" />{t.navShort.admin}</Link>}
         </nav>
       </div>
     </div>

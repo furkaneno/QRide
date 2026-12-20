@@ -54,6 +54,32 @@ describe("dashboard languages", () => {
     expect(await screen.findByRole("heading", { name: /^Hello, Furkan$/ })).toBeTruthy();
     expect(screen.getAllByText("Help & Support").length).toBeGreaterThan(0);
   });
+  it("admins get an Admin entry on the phone bottom bar (and in the sidebar); other users do not", async () => {
+    auth.isAdmin = true;
+    shell(<Overview />);
+    await screen.findByRole("heading", { name: /^Hello, Furkan$/ });
+    const links = screen.getAllByRole("link", { name: "Admin" });
+    expect(links.length).toBe(2);                                    // sidebar (large screens) + bottom bar (phones)
+    expect(links.every((a) => a.getAttribute("href") === "/admin")).toBe(true);
+    const bottom = screen.getAllByRole("navigation", { name: "Dashboard" }).find((n) => n.className.includes("fixed"))!;
+    expect(within(bottom).getByRole("link", { name: "Admin" })).toBeTruthy();
+    expect(bottom.className).toMatch(/grid-cols-6/);
+    cleanup();
+    auth.isAdmin = false;
+    shell(<Overview />);
+    await screen.findByRole("heading", { name: /^Hello, Furkan$/ });
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    const bottom2 = screen.getAllByRole("navigation", { name: "Dashboard" }).find((n) => n.className.includes("fixed"))!;
+    expect(bottom2.className).toMatch(/grid-cols-5/);
+    auth.isAdmin = true;
+  });
+  it("the Admin entry follows the language (Yönetim)", async () => {
+    auth.isAdmin = true; localStorage.setItem("qride-lang", "tr");
+    shell(<Overview />);
+    await screen.findByRole("heading", { name: /^Merhaba, Furkan$/ });
+    const bottom = screen.getAllByRole("navigation", { name: "Dashboard" }).find((n) => n.className.includes("fixed"))!;
+    expect(within(bottom).getByRole("link", { name: "Yönetim" }).getAttribute("href")).toBe("/admin");
+  });
   it("the choice is remembered (same storage as the rest of the site)", async () => {
     localStorage.setItem("qride-lang", "tr");
     shell(<Overview />);

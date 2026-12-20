@@ -7,6 +7,7 @@ import { QrDetailDialog, type Fresh } from "@/components/admin/qr-detail-dialog"
 import { CopyButton } from "@/components/qr/copy-button";
 import { Badge, Button, Card, Dialog, EmptyState, Input, Skeleton } from "@/components/ui";
 import { useAuth } from "@/hooks/use-auth";
+import { useMediaQuery } from "@/hooks/use-media";
 import { adminSetStatus, checkRules, deleteAllQrs, deleteQrs, generateBatch, getAdminCodes, isKept, listAllQrs, listQrs, reissueActivationCodes, revokeActivationCode } from "@/lib/admin-service";
 import { generatedRows, inventoryRows } from "@/lib/export";
 import { friendlyError } from "@/lib/firestore";
@@ -196,6 +197,28 @@ export default function Inventory() {
     } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(false); }
   }
 
+  /** Status badges of one QR (table and phone cards). */
+  const statusBadges = (r: QrRecord, ds: ReturnType<typeof displayStatus>) => (
+    <>
+      <Badge tone={TONE[ds]}>{LABEL[ds]}</Badge>
+      {r.ownerId === uid && <Badge tone="info">Yours</Badge>}
+      {r.adminProtected && <span title="Protected from bulk deletion" className="inline-flex align-middle"><ShieldCheck className="h-4 w-4 text-emerald" aria-label="Protected" /></span>}
+    </>
+  );
+  /** Action buttons of one QR (table and phone cards). */
+  const rowActions = (r: QrRecord, ds: ReturnType<typeof displayStatus>) => (
+    <>
+                <Button size="sm" variant="secondary" onClick={() => setDetailToken(r.token)}>Details / Edit</Button>
+                {r.status === "active" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "inactive", uid), "Deactivated")}>Deactivate</Button>}
+                {r.status === "inactive" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "active", uid), "Reactivated")}>Reactivate</Button>}
+                {r.status === "suspended" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, r.ownerId ? "active" : "unclaimed", uid), "Restored")}>Restore</Button>}
+                {r.status !== "suspended" && r.ownerId && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "suspended", uid), "Suspended")}>Suspend</Button>}
+                {ds === "unclaimed" && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => act(() => revokeActivationCode(r.token, r.activationHash, uid, false), "Code revoked. Activation with it is now refused.")}>Revoke code</Button>}
+                {ds === "code_revoked" && <Button size="sm" variant="ghost" onClick={() => act(async () => { const c = await revokeActivationCode(r.token, r.activationHash, uid, true); if (c) setFresh({ batchId: `reissue-${r.token}`, items: [{ token: r.token, code: c }], createdAt: new Date() }); }, "New code issued")}>Issue new code</Button>}
+    </>
+  );
+  const phone = useMediaQuery("(max-width: 767px)");
+
   return (
     <>
       <div className="no-print space-y-6">
@@ -240,6 +263,28 @@ export default function Inventory() {
         )}
 
         {rows === null ? <Skeleton className="h-64" /> : shown.length === 0 ? <EmptyState icon={<Search className="h-6 w-6" />} title="No QR codes" body="Generate a batch above, or adjust your search." /> : (
+          phone ? (
+            <div className="space-y-3">
+              <label className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-medium shadow-card"><input type="checkbox" className="h-5 w-5" aria-label="Select all shown" checked={allShownSelected} onChange={() => setSel(allShownSelected ? new Set() : new Set(shown.map((x) => x.r.token)))} />Select all shown</label>
+              <ul className="space-y-3">
+                {shown.map(({ r, no }) => {
+                  const ds = displayStatus(r);
+                  return (
+                    <li key={r.token} data-testid="qr-card" className="rounded-2xl border border-forest/10 bg-white p-4 shadow-card">
+                      <div className="flex items-start gap-3">
+                        <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" aria-label={`Select ${formatSerial(r.token)}`} checked={sel.has(r.token)} onChange={() => toggle(r.token)} />
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <p className="flex flex-wrap items-baseline gap-x-3"><span className="text-lg font-semibold tabular-nums" data-testid="seq">No. {no}</span><span className="break-all font-mono text-sm" translate="no">{formatSerial(r.token)}</span></p>
+                          <p className="flex flex-wrap items-center gap-1.5">{statusBadges(r, ds)}</p>
+                          <p className="text-xs text-muted">Created {r.createdAt?.toDate().toLocaleDateString() ?? "-"} · Activated {r.activatedAt?.toDate().toLocaleDateString() ?? "-"}</p>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2 [&>button]:min-h-10">{rowActions(r, ds)}</div>
+                    </li>);
+                })}
+              </ul>
+            </div>
+          ) : (
           <div className="overflow-x-auto rounded-2xl border border-forest/10 bg-white shadow-card">
             <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="bg-forest/5 text-muted"><tr>
@@ -252,25 +297,14 @@ export default function Inventory() {
                     <td className="p-3"><input type="checkbox" aria-label={`Select ${formatSerial(r.token)}`} checked={sel.has(r.token)} onChange={() => toggle(r.token)} /></td>
                     <td className="font-semibold tabular-nums" data-testid="seq">{no}</td>
                     <td className="font-mono" translate="no">{formatSerial(r.token)}</td>
-                    <td className="space-x-1 whitespace-nowrap">
-                      <Badge tone={TONE[ds]}>{LABEL[ds]}</Badge>
-                      {r.ownerId === uid && <Badge tone="info">Yours</Badge>}
-                      {r.adminProtected && <span title="Protected from bulk deletion" className="inline-flex align-middle"><ShieldCheck className="h-4 w-4 text-emerald" aria-label="Protected" /></span>}
-                    </td>
+                    <td className="space-x-1 whitespace-nowrap">{statusBadges(r, ds)}</td>
                     <td>{r.createdAt?.toDate().toLocaleDateString()}</td><td>{r.activatedAt?.toDate().toLocaleDateString() ?? "-"}</td>
-                    <td className="space-x-1 whitespace-nowrap pr-3 text-right">
-                      <Button size="sm" variant="secondary" onClick={() => setDetailToken(r.token)}>Details / Edit</Button>
-                      {r.status === "active" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "inactive", uid), "Deactivated")}>Deactivate</Button>}
-                      {r.status === "inactive" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "active", uid), "Reactivated")}>Reactivate</Button>}
-                      {r.status === "suspended" && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, r.ownerId ? "active" : "unclaimed", uid), "Restored")}>Restore</Button>}
-                      {r.status !== "suspended" && r.ownerId && <Button size="sm" variant="ghost" onClick={() => act(() => adminSetStatus(r.token, "suspended", uid), "Suspended")}>Suspend</Button>}
-                      {ds === "unclaimed" && <Button size="sm" variant="ghost" className="text-red-700" onClick={() => act(() => revokeActivationCode(r.token, r.activationHash, uid, false), "Code revoked. Activation with it is now refused.")}>Revoke code</Button>}
-                      {ds === "code_revoked" && <Button size="sm" variant="ghost" onClick={() => act(async () => { const c = await revokeActivationCode(r.token, r.activationHash, uid, true); if (c) setFresh({ batchId: `reissue-${r.token}`, items: [{ token: r.token, code: c }], createdAt: new Date() }); }, "New code issued")}>Issue new code</Button>}
-                    </td>
+                    <td className="space-x-1 whitespace-nowrap pr-3 text-right">{rowActions(r, ds)}</td>
                   </tr>);
               })}</tbody>
             </table>
           </div>
+          )
         )}
         {rows && rows.length >= MAX_LOADED && <p className="text-xs text-muted">Only the first {MAX_LOADED} QRs (by creation date) are loaded, so numbers and ranges cover those. &quot;Delete all&quot; covers everything.</p>}
 

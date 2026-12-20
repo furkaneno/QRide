@@ -30,6 +30,16 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 3. Firestore > **Start collection** `admins` > Document ID = your UID > add one field, e.g. `createdAt` (timestamp). Clients can never write this collection; only the console can.
 4. Reload the app. An **Admin** link appears in the dashboard sidebar, or go to `/admin`.
 
+### Making someone else an administrator (and removing them)
+
+An admin is simply a Firestore document `admins/<that person's UID>`. The app can never write this collection, only you can, in the console.
+1. The person creates an account on the site with e-mail + password (`/login` > Create account). Google sign-in is not used: for a Google address they sign up with that Gmail address and a password.
+2. Firebase console > **Authentication > Users**: find their e-mail, copy the **User UID**.
+3. Firebase console > **Firestore Database > Data** > open the `admins` collection (or **Start collection** `admins` the first time) > **Add document** > **Document ID** = the UID (paste it, do not auto-generate) > add one field, e.g. `createdAt` (timestamp) > Save.
+4. The person signs out and back in (or reloads). The **Admin** button appears: in the sidebar on a computer, on the bottom bar on a phone; or open `/admin`.
+- **Remove an admin:** delete their `admins/<UID>` document. Their normal account stays.
+- Admins can see and change every QR and see activation codes: give it only to people you fully trust, and ask them to turn on 2-step verification for their e-mail.
+
 ## 4. Generate QR inventory
 
 `/admin/inventory` > generate 1, 10, 50 or 100 QR codes. Then:
@@ -97,6 +107,10 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - **No second green box.** The global rule `:focus-visible { outline: 2px solid green }` was drawn on the `<input>` inside the field's rounded wrapper (on iOS Safari it also applies to text fields), on top of the wrapper's own halo ring: that was the square box inside the rounded one. Now (`globals.css`, `@layer base`) text fields (`input`, `textarea`, `select`, not checkboxes) get no outline, and every field highlights with one thing only: its own border turns green. No ring anywhere on text fields. Buttons, links and checkboxes keep their keyboard focus ring.
 - **Keyboard: no script, no moving page (r11).** r10 measured the on-screen keyboard (visual viewport) and resized the page while iOS was still animating it, so the screen jumped and froze while typing. That code is gone, and a test (`src/tests/inputs.test.tsx`, "typing never moves the page") fails if anything like it comes back: no `visualViewport`, no `scrollIntoView`, no keyboard-height CSS variable, no dynamic body padding, no `dvh`. Instead everything is static: full-height pages use `svh` (does not change when browser toolbars slide), the login and activation pages are not re-centred vertically on phones and keep a fixed `40svh` of room below the form so the checkbox and button can be scrolled above the keyboard.
 - **Field attributes.** Fields are 16 px (no iOS zoom). E-mail: `type=email`, `autocomplete=email`, no auto-capitalise / auto-correct; passwords: `new-password` when creating an account, `current-password` when logging in; name: `autocomplete=name`; username / codes: no autofill, auto-correct or capitals; keyboard "next / go" keys on the account form. Defaults per type live in `Input` (`src/components/ui/index.tsx`).
+
+## 4l. Release r12 notes
+
+- **Admin on a phone.** The dashboard's bottom bar has an *Admin / Yönetim* entry for admins (6 items instead of 5). The admin header wraps on small screens. The inventory shows each QR as a **card** on phones (number, serial, status, dates, every action as a button, a checkbox to select, "Select all shown") and keeps the table on wider screens (`src/hooks/use-media.ts`, breakpoint 767 px). Print sheet, Details / Edit, delete etc. work the same from the cards.
 
 ## 4d. One QR, two behaviours (how it is wired)
 
