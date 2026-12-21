@@ -112,6 +112,12 @@ An admin is simply a Firestore document `admins/<that person's UID>`. The app ca
 
 - **Admin on a phone.** The dashboard's bottom bar has an *Admin / Yönetim* entry for admins (6 items instead of 5). The admin header wraps on small screens. The inventory shows each QR as a **card** on phones (number, serial, status, dates, every action as a button, a checkbox to select, "Select all shown") and keeps the table on wider screens (`src/hooks/use-media.ts`, breakpoint 767 px). Print sheet, Details / Edit, delete etc. work the same from the cards.
 
+## 4m. Release r13 notes (phones: save / print, tear-off line)
+
+- **Tear-off line lower.** The dashed line is now at 69.5 mm (it was 66 mm), well below the `#serial`, so tearing the strip off never damages it. The sticker is still 60 x 88 mm; the strip is 18.5 mm high and its three lines were re-spaced.
+- **Saving and printing from a phone** (`src/lib/save-file.ts`). On iPhone and Android a download link gave only a confusing "Do you want to download?" box and a `data:` page. Now: *Download card PNG* and the new *Print card* button (Details / Edit) open the **system share sheet** straight from the tap (Save Image, Print, Save to Files, AirDrop); computers still download / open the browser print dialog. The dashboard's PNG button does the same.
+- **Print sheet on a phone.** Phones cannot open the browser print dialog after the cards were rendered (the tap is gone), so *Print* and *Download PDF* build the PDF and show a **"Your file is ready"** dialog whose buttons are fresh taps: *Share / Print / Save* (share sheet), *Open PDF* (the phone's viewer, which has Share and Print) and *Download*. Inventory Excel uses the same dialog on phones. Computers are unchanged.
+
 ## 4d. One QR, two behaviours (how it is wired)
 
 The sticker always encodes the same address, `https://<your-domain>/q/<token>`. The page reads the public status from Firestore:

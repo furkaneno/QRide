@@ -102,3 +102,9 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] Phone, signed in as admin: the dashboard bottom bar shows Admin / Yönetim; it opens /admin; the header (Overview / Inventory / My dashboard) fits without sideways scrolling
 - [ ] Phone, /admin/inventory: QRs are cards; Details / Edit, Deactivate, Suspend, Revoke code, Print sheet, selecting + Delete selected all work
 - [ ] A normal (non-admin) account never sees the Admin entry
+
+## Added in r13 (iPhone + Android)
+- [ ] Admin > Details / Edit > "Download card PNG": the share sheet opens at once; "Save Image" puts the card in Photos; the card shows the activation code in the strip
+- [ ] "Print card": the share sheet opens; "Print" prints ONE card (60 x 88 mm)
+- [ ] Print sheet > Print and > Download PDF: a "Your file is ready" box appears; "Share / Print / Save" opens the share sheet, "Open PDF" opens the PDF in the phone's viewer
+- [ ] Printed or saved card: the dashed tear line is clearly below #serial, nothing is cut off

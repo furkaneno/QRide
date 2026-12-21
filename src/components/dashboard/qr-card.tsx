@@ -9,7 +9,8 @@ import { QrImage, qrPng, qrSvg } from "@/components/qr/qr-image";
 import { useDash } from "@/hooks/use-dash";
 import { friendlyError } from "@/lib/firestore";
 import { setOwnerStatus } from "@/lib/qr-service";
-import { downloadBlob, downloadDataUrl, qrUrl } from "@/lib/utils";
+import { saveImage } from "@/lib/save-file";
+import { downloadBlob, qrUrl } from "@/lib/utils";
 import type { OwnedQr } from "@/types";
 import { useDashboard } from "./provider";
 
@@ -41,7 +42,7 @@ export function QrCard({ qr, compact = false }: { qr: OwnedQr; compact?: boolean
           {suspended && <p className="text-sm text-red-700">{t.card.suspended}</p>}
           {!compact && (
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="sm" onClick={async () => downloadDataUrl(`qrwith-${qr.token}.png`, await qrPng(url, 1200))}><Download className="h-4 w-4" />PNG</Button>
+              <Button variant="secondary" size="sm" onClick={async () => { await saveImage(await qrPng(url, 1200), `qrwith-${qr.token}.png`); }}><Download className="h-4 w-4" />PNG</Button>
               <Button variant="secondary" size="sm" onClick={async () => downloadBlob(`qrwith-${qr.token}.svg`, await qrSvg(url), "image/svg+xml")}><Download className="h-4 w-4" />SVG</Button>
               <CopyButton text={url} label={t.card.copyLink} size="sm" />
               <Link href={`/q/${qr.token}`} target="_blank" className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-forest/15 bg-white px-3 text-sm font-medium text-forest hover:bg-mint/60"><ExternalLink className="h-4 w-4" />{t.card.preview}</Link>

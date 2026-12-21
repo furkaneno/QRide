@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Download, Trash2 } from "lucide-react";
+import { Download, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { CopyButton } from "@/components/qr/copy-button";
 import { Badge, Button, Dialog, Input, Textarea } from "@/components/ui";
@@ -8,7 +8,8 @@ import { adminResetToUnclaimed, adminSetStatus, adminUpdateProfile, getQrDetails
 import { friendlyError } from "@/lib/firestore";
 import { displayStatus, formatSerial } from "@/lib/serial";
 import { renderSticker } from "@/lib/sticker";
-import { downloadDataUrl, qrUrl } from "@/lib/utils";
+import { isTouchDevice, printImage, saveImage } from "@/lib/save-file";
+import { qrUrl } from "@/lib/utils";
 import type { QrRecord, QrStatus } from "@/types";
 
 export interface Fresh { batchId: string; items: GeneratedItem[]; createdAt: Date }
@@ -65,13 +66,32 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
     try { await fn(); toast.success(ok); await onChanged(); } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
   }
 
+  /**
+   * One card as an image. These run STRAIGHT inside the tap (nothing is awaited before the share sheet / print dialog opens),
+   * which is what iPhones and Androids require. Phones get the system share sheet (Save Image, Print, AirDrop ...).
+   */
+  async function saveCard(code?: string | null) {
+    try {
+      const r = await saveImage(renderSticker({ url, token: record.token, ...(code ? { code } : {}) }), `qrwith-card-${record.token}.png`);
+      if (r === "downloaded") toast.success("Card downloaded");
+    } catch { toast.error("Could not draw the card."); }
+  }
+  async function printCard(code?: string | null) {
+    try {
+      const r = await printImage(renderSticker({ url, token: record.token, ...(code ? { code } : {}) }), `qrwith-card-${record.token}.png`);
+      if (r === "downloaded") toast.success("Card saved: open it from your Files / Photos to print.");
+    } catch { toast.error("Could not draw the card."); }
+  }
+
   async function issueAndDownload() {
     setBusy("issue");
     try {
       const items = await reissueActivationCodes([record], uid);
       if (!items.length) throw new Error("Only unclaimed QRs can get a new code.");
       setIssued(items[0].code);
-      try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, code: items[0].code })); } catch { /* the code is on screen; the PNG can be downloaded again below */ }
+      // Desktop: the PNG downloads at once. Phones need a fresh tap for the share sheet, so the buttons under the new code are used there.
+      if (!isTouchDevice()) await saveCard(items[0].code);
+      else toast.success("New code issued. Tap “Download card PNG” or “Print card” below.");
       setConfirmReissue(false);
       await onChanged();
     } catch (e) { toast.error(msg(e)); } finally { setBusy(null); }
@@ -95,7 +115,8 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
             <p className="text-center font-mono text-2xl font-bold tracking-wider text-forest" translate="no" aria-label="New activation code">{issued}</p>
             <div className="flex flex-wrap gap-2">
               <CopyButton text={issued} label="Copy code" doneLabel="Copied" variant="primary" />
-              <Button variant="secondary" onClick={() => { try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, code: issued })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
+              <Button variant="secondary" onClick={() => void saveCard(issued)}><Download className="h-4 w-4" />Download card PNG</Button>
+              <Button variant="secondary" onClick={() => void printCard(issued)}><Printer className="h-4 w-4" />Print card</Button>
             </div>
             <p className="text-xs text-muted">This code is also kept in the admin-only section below, so you can look it up here again at any time.</p>
           </div>
@@ -126,7 +147,13 @@ export function QrDetailDialog({ record, no, uid, onClose, onChanged, onDelete }
               // eslint-disable-next-line @next/next/no-img-element
               <img src={preview} alt={`Card ${formatSerial(record.token)}`} className="w-full rounded-xl border border-forest/10" />
             )}
-            <Button size="sm" variant="secondary" className="w-full" onClick={() => { try { downloadDataUrl(`qrwith-card-${record.token}.png`, renderSticker({ url, token: record.token, ...(cardCode ? { code: cardCode } : {}) })); } catch { toast.error("Could not draw the card."); } }}><Download className="h-4 w-4" />Download card PNG</Button>
+            {/* right after a new code is issued the same two buttons are in the green code box above: show them only once */}
+            {!issued && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button size="sm" variant="secondary" className="w-full" onClick={() => void saveCard(cardCode)}><Download className="h-4 w-4" />Download card PNG</Button>
+                <Button size="sm" variant="secondary" className="w-full" onClick={() => void printCard(cardCode)}><Printer className="h-4 w-4" />Print card</Button>
+              </div>
+            )}
             {!cardCode && <p className="text-xs text-muted">No readable activation code is stored for this QR, so the card shows a masked code area.</p>}
             {unclaimed && (
               <>

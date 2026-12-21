@@ -12,6 +12,7 @@ const svc = vi.hoisted(() => ({
 }));
 const stk = vi.hoisted(() => ({ renderSticker: vi.fn((input: unknown, scale?: number) => (void input, void scale, "data:image/png;base64,AAAA")), renderStickers: vi.fn(async (i: unknown[]) => i.map(() => "data:image/png;base64,AAAA")) }));
 const ui = vi.hoisted(() => ({ downloadBlob: vi.fn(), downloadCsv: vi.fn(), downloadXlsx: vi.fn(), downloadDataUrl: vi.fn() }));
+const sf = vi.hoisted(() => ({ touch: false, canShare: true, saveImage: vi.fn<(...a: unknown[]) => Promise<"downloaded">>(async () => "downloaded"), printImage: vi.fn<(...a: unknown[]) => Promise<"printed">>(async () => "printed"), shareFile: vi.fn<(...a: unknown[]) => Promise<"shared" | "cancelled" | "failed">>(async () => "shared"), openFile: vi.fn<(...a: unknown[]) => boolean>(() => true), downloadFile: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { uid: "admin1" }, isAdmin: true, loading: false }) }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/admin-service", () => svc);
 vi.mock("@/lib/sticker", () => ({ renderSticker: stk.renderSticker, renderStickers: stk.renderStickers, stickerHeightMm: () => 88 }));
 vi.mock("@/lib/sticker-pdf", () => ({ buildStickerPdf: vi.fn(async () => new Blob(["pdf"])) }));
 vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), ...ui }));
+vi.mock("@/lib/save-file", async (orig) => ({ ...(await orig<typeof import("@/lib/save-file")>()), isTouchDevice: () => sf.touch, canShareFile: () => sf.canShare, saveImage: sf.saveImage, printImage: sf.printImage, shareFile: sf.shareFile, openFile: sf.openFile, downloadFile: sf.downloadFile }));
 
 import Inventory from "@/app/admin/inventory/page";
 import { buildStickerPdf } from "@/lib/sticker-pdf";
@@ -48,6 +50,7 @@ beforeEach(() => {
   svc.checkRules.mockResolvedValue([]);
   vi.mocked(buildStickerPdf).mockClear(); stk.renderSticker.mockClear(); stk.renderStickers.mockClear();
   svc.getAdminCodes.mockResolvedValue(new Map());
+  sf.touch = false; sf.canShare = true; [sf.saveImage, sf.printImage, sf.shareFile, sf.openFile, sf.downloadFile].forEach((f) => f.mockClear());
 });
 afterEach(cleanup);
 
@@ -142,7 +145,7 @@ describe("inventory: details / edit", () => {
     await user.click(within(dlg).getByLabelText(/issue a new activation code/i));
     await user.click(go);
     await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
-    expect(ui.downloadDataUrl).toHaveBeenCalledWith("qrwith-card-UNYCSBAQPL94.png", expect.any(String));
+    expect(sf.saveImage).toHaveBeenCalledWith(expect.any(String), "qrwith-card-UNYCSBAQPL94.png");
     expect(within(dlg).getByLabelText("New activation code").textContent).toBe("AAAA BBBB CCCC DDD0");
     expect(within(dlg).getByRole("button", { name: /copy code/i })).toBeTruthy();
     expect(within(dlg).getByText(/also kept in the admin-only section/i)).toBeTruthy();
@@ -156,7 +159,7 @@ describe("inventory: details / edit", () => {
     expect(within(dlg).getByRole("button", { name: /^copy code$/i })).toBeTruthy();
     await userEvent.setup().click(within(dlg).getByRole("button", { name: /^download card png$/i }));
     expect(stk.renderSticker).toHaveBeenLastCalledWith({ url: expect.stringContaining("/q/UNYCSBAQPL94"), token: "UNYCSBAQPL94", code: "ABCD EFGH JKMN PQRS" }); // the PNG carries the real code
-    expect(ui.downloadDataUrl).toHaveBeenCalledWith("qrwith-card-UNYCSBAQPL94.png", expect.anything());
+    expect(sf.saveImage).toHaveBeenCalledWith(expect.any(String), "qrwith-card-UNYCSBAQPL94.png");
     expect(within(dlg).queryByText(/stored only as a hash|cannot be shown/i)).toBeNull();
     expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
   });
@@ -507,5 +510,106 @@ describe("inventory on a phone (cards instead of a wide table)", () => {
     setPhone(true); await open();
     await userEvent.setup().click(screen.getByLabelText("Select all shown"));
     expect(screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked).length).toBeGreaterThanOrEqual(8);
+  });
+});
+
+
+describe("saving and printing on a phone (iPhone / Android)", () => {
+  const openDetails = async (serial: string) => { await open(); const user = userEvent.setup(); await user.click(within(rowOf(serial)).getByRole("button", { name: /details/i })); return { user, dlg: await screen.findByRole("dialog") }; };
+
+  it("a single card: 'Download card PNG' and 'Print card' both work, with the real code on the card", async () => {
+    svc.getQrDetails.mockResolvedValue({ profile: null, owner: null, note: "", adminCode: "ABCD EFGH JKMN PQRS" });
+    const { user, dlg } = await openDetails("#UNYCSBAQPL94");
+    await user.click(await within(dlg).findByRole("button", { name: /^download card png$/i }));
+    expect(sf.saveImage).toHaveBeenCalledWith(expect.any(String), "qrwith-card-UNYCSBAQPL94.png");
+    await user.click(within(dlg).getByRole("button", { name: /^print card$/i }));
+    expect(sf.printImage).toHaveBeenCalledWith(expect.any(String), "qrwith-card-UNYCSBAQPL94.png");
+    expect(stk.renderSticker).toHaveBeenLastCalledWith(expect.objectContaining({ token: "UNYCSBAQPL94", code: "ABCD EFGH JKMN PQRS" }));
+  });
+  it("an activated QR's card can be saved and printed too", async () => {
+    const { user, dlg } = await openDetails("#C5Z8PQRSTUVW");
+    await user.click(within(dlg).getByRole("button", { name: /^download card png$/i }));
+    await user.click(within(dlg).getByRole("button", { name: /^print card$/i }));
+    expect(sf.saveImage).toHaveBeenCalledTimes(1); expect(sf.printImage).toHaveBeenCalledTimes(1);
+  });
+  it("the image is handed over IN the tap: saving starts in the same click, nothing is awaited first", async () => {
+    const { user, dlg } = await openDetails("#C5Z8PQRSTUVW");
+    let sync = false;
+    sf.saveImage.mockImplementationOnce(async () => { sync = true; return "downloaded" as const; });
+    const btn = within(dlg).getByRole("button", { name: /^download card png$/i });
+    btn.addEventListener("click", () => { /* React handler already ran (bubble order) */ }, { once: true });
+    await user.click(btn);
+    expect(sync).toBe(true);
+  });
+  it("on a phone the new code is shown and the card is NOT saved behind the person's back (the share sheet needs a fresh tap): the buttons under the code do it", async () => {
+    sf.touch = true;
+    const { user, dlg } = await openDetails("#UNYCSBAQPL94");
+    await user.click(within(dlg).getByLabelText(/issue a new activation code/i));
+    await user.click(within(dlg).getByRole("button", { name: /new code \+ download card/i }));
+    await waitFor(() => expect(svc.reissueActivationCodes).toHaveBeenCalledTimes(1));
+    expect(sf.saveImage).not.toHaveBeenCalled();
+    expect(within(dlg).getByLabelText("New activation code").textContent).toBe("AAAA BBBB CCCC DDD0");
+    await user.click(within(dlg).getByRole("button", { name: /^download card png$/i }));
+    expect(sf.saveImage).toHaveBeenCalledWith(expect.any(String), "qrwith-card-UNYCSBAQPL94.png");
+    await user.click(within(dlg).getByRole("button", { name: /^print card$/i }));
+    expect(sf.printImage).toHaveBeenCalledTimes(1);
+  });
+
+  const printSheet = async () => { await open(); const user = userEvent.setup(); await user.click(screen.getByRole("button", { name: /print sheet/i })); const dlg = await screen.findByRole("dialog"); await waitFor(() => expect(within(dlg).getByRole("button", { name: /^print$/i }).hasAttribute("disabled")).toBe(false)); return { user, dlg }; };
+
+  it("phone: 'Print' builds the PDF and offers it in a 'ready' dialog (the browser print dialog cannot open from there)", async () => {
+    sf.touch = true;
+    const { user, dlg } = await printSheet();
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+    await user.click(within(dlg).getByRole("button", { name: /^print$/i }));
+    const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
+    expect(within(ready).getByText("qrwith-cards-unclaimed-1-last.pdf")).toBeTruthy();
+    expect(buildStickerPdf).toHaveBeenCalledTimes(1);
+    expect(ui.downloadBlob).not.toHaveBeenCalled(); expect(printSpy).not.toHaveBeenCalled();
+    await user.click(within(ready).getByRole("button", { name: /share \/ print \/ save/i }));
+    expect(sf.shareFile).toHaveBeenCalledTimes(1);
+    const file = sf.shareFile.mock.calls[0][0] as File;
+    expect(file.name).toBe("qrwith-cards-unclaimed-1-last.pdf");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /your file is ready/i })).toBeNull()); // shared: closed
+  });
+  it("phone: 'Download PDF' gives the same ready dialog; Open PDF and Download work as real taps", async () => {
+    sf.touch = true;
+    const { user, dlg } = await printSheet();
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
+    await user.click(within(ready).getByRole("button", { name: /open pdf/i }));
+    expect(sf.openFile).toHaveBeenCalledTimes(1);
+    await user.click(within(ready).getByRole("button", { name: /^download$/i }));
+    expect(sf.downloadFile).toHaveBeenCalledWith(expect.any(Blob), "qrwith-cards-unclaimed-1-last.pdf");
+  });
+  it("phone without a share sheet: Open PDF and Download are still there", async () => {
+    sf.touch = true; sf.canShare = false;
+    const { user, dlg } = await printSheet();
+    await user.click(within(dlg).getByRole("button", { name: /^print$/i }));
+    const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
+    expect(within(ready).queryByRole("button", { name: /share \/ print \/ save/i })).toBeNull();
+    expect(within(ready).getByRole("button", { name: /open pdf/i })).toBeTruthy(); expect(within(ready).getByRole("button", { name: /^download$/i })).toBeTruthy();
+  });
+  it("a cancelled share sheet keeps the ready dialog open so it can be retried", async () => {
+    sf.touch = true; sf.shareFile.mockResolvedValueOnce("cancelled");
+    const { user, dlg } = await printSheet();
+    await user.click(within(dlg).getByRole("button", { name: /^print$/i }));
+    const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
+    await user.click(within(ready).getByRole("button", { name: /share \/ print \/ save/i }));
+    expect(screen.getByRole("dialog", { name: /your file is ready/i })).toBeTruthy();
+  });
+  it("on a computer nothing changes: Download PDF downloads, no ready dialog", async () => {
+    const { user, dlg } = await printSheet();
+    await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
+    await waitFor(() => expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf"));
+    expect(screen.queryByRole("dialog", { name: /your file is ready/i })).toBeNull();
+  });
+  it("phone: Inventory Excel is offered through the same ready dialog", async () => {
+    sf.touch = true; await open();
+    await userEvent.setup().click(screen.getByRole("button", { name: /inventory excel/i }));
+    const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
+    expect(within(ready).getByText("qrwith-inventory.xlsx")).toBeTruthy();
+    expect(within(ready).queryByRole("button", { name: /open pdf/i })).toBeNull();
+    expect(ui.downloadXlsx).not.toHaveBeenCalled();
   });
 });

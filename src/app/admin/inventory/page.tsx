@@ -18,6 +18,7 @@ import { displayStatus, formatSerial, matchesQuery } from "@/lib/serial";
 import { buildStickerPdf } from "@/lib/sticker-pdf";
 import { renderStickers, stickerHeightMm, type StickerInput } from "@/lib/sticker";
 import { buildXlsx } from "@/lib/xlsx";
+import { canShareFile, downloadFile, isTouchDevice, openFile, shareFile, toFile } from "@/lib/save-file";
 import { downloadBlob, downloadCsv, downloadXlsx, qrUrl, siteBase, siteUrlProblem } from "@/lib/utils";
 import type { QrRecord } from "@/types";
 
@@ -62,6 +63,8 @@ export default function Inventory() {
   const [sheet, setSheet] = useState<string[] | null>(null);
   const [detailToken, setDetailToken] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** A finished file waiting for ONE more tap on a phone (the share sheet / viewer only open from a fresh tap). */
+  const [ready, setReady] = useState<{ blob: Blob; name: string } | null>(null);
   const [filter, setFilter] = useState<PrintFilter>("unclaimed");
   const [copies, setCopies] = useState<Map<string, CodeCopy> | null>(null);
   const [scope, setScope] = useState<"range" | "selected">("range");
@@ -107,11 +110,15 @@ export default function Inventory() {
     setProgress({ label, done: 0, total: inputs.length });
     try { return await renderStickers(inputs, (done) => setProgress({ label, done, total: inputs.length })); } finally { setProgress(null); }
   }
+  /** Computers download the file. Phones show a "ready" dialog whose buttons are fresh taps (share sheet = Print / Save to Files). */
+  function deliver(blob: Blob, name: string, mime: string) {
+    if (isTouchDevice()) setReady({ blob, name }); else downloadBlob(name, blob, mime);
+  }
   async function pdf(inputs: StickerInput[], name: string) {
     try {
       const imgs = await images(inputs, "Rendering cards");
       setProgress({ label: "Building PDF", done: inputs.length, total: inputs.length });
-      downloadBlob(name, await buildStickerPdf(imgs, stickerHeightMm()), "application/pdf");
+      deliver(await buildStickerPdf(imgs, stickerHeightMm()), name, "application/pdf");
     } catch (e) { toast.error(e instanceof Error ? e.message : friendlyError(e)); } finally { setProgress(null); }
   }
   async function print(inputs: StickerInput[]) {
@@ -126,7 +133,9 @@ export default function Inventory() {
       const copies = await getAdminCodes();
       for (const r of rows ?? []) { const c = usableCode(r, copies.get(r.token)); if (c) codes[r.token] = c; }
     } catch { codes = {}; }
-    downloadXlsx("qrwith-inventory.xlsx", inventoryRows(rows ?? [], codes), buildXlsx);
+    const table = inventoryRows(rows ?? [], codes);
+    if (isTouchDevice()) setReady({ blob: new Blob([buildXlsx(table) as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name: "qrwith-inventory.xlsx" });
+    else downloadXlsx("qrwith-inventory.xlsx", table, buildXlsx);
   }
 
   // ---- print sheet: a number range (or the selected rows), filtered by status. Existing codes are printed as they are.
@@ -158,7 +167,9 @@ export default function Inventory() {
       });
       setSheetOpen(false); setSel(new Set()); // never leave rows selected after a run: a later "Delete selected" must not include them
       if (issued.length) { toast.success(`${issued.length} new activation code(s) issued. They are saved in Details / Edit.`); await load(); }
-      if (mode === "pdf") await pdf(inputs, `qrwith-cards-${filter}-${sheetLabel}.pdf`); else await print(inputs);
+      const fileName = `qrwith-cards-${filter}-${sheetLabel}.pdf`;
+      // The browser print dialog cannot be opened from here on a phone (the tap is long gone after rendering): phones get the PDF + share sheet.
+      if (mode === "pdf" || isTouchDevice()) await pdf(inputs, fileName); else await print(inputs);
     } catch (e) { await fail(e); } finally { setBusy(false); }
   }
 
@@ -339,9 +350,24 @@ export default function Inventory() {
             )}
             <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Download them now. The codes are also kept in the admin-only section of Details / Edit. Keep printed cards private until the owner tears off the code strip.</p>
             <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qrwith-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download card PDF ({Math.ceil(fresh.items.length / PER_PAGE)} page{fresh.items.length > PER_PAGE ? "s" : ""})</Button>
-            <Button variant="secondary" className="w-full" disabled={working} onClick={() => { const f = fresh; setFresh(null); void print(withCodes(f)); }}><Printer className="h-4 w-4" />Print cards</Button>
+            <Button variant="secondary" className="w-full" disabled={working} onClick={() => { const f = fresh; setFresh(null); void (isTouchDevice() ? pdf(withCodes(f), `qrwith-cards-${f.batchId}.pdf`) : print(withCodes(f))); }}><Printer className="h-4 w-4" />Print cards</Button>
             <Button variant="secondary" className="w-full" onClick={() => downloadXlsx(`qrwith-activation-codes-${fresh.batchId}.xlsx`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt), buildXlsx)}><Download className="h-4 w-4" />Activation codes (Excel .xlsx)</Button>
             <Button variant="ghost" className="w-full" onClick={() => downloadCsv(`qrwith-activation-codes-${fresh.batchId}.csv`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt))}>Same data as CSV (UTF-8, ;)</Button>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog open={!!ready} onClose={() => setReady(null)} title="Your file is ready">
+        {ready && (
+          <div className="space-y-4 text-sm">
+            <p className="break-all font-mono text-xs text-muted" translate="no">{ready.name}</p>
+            <p>{ready.name.endsWith(".pdf") ? "Tap Share / Print to send it to the printer, save it to Files or AirDrop it." : "Tap Share / Save to keep it in Files or send it to another app."}</p>
+            <div className="grid gap-2">
+              {canShareFile(toFile(ready.blob, ready.name)) && <Button onClick={async () => { const r = await shareFile(toFile(ready.blob, ready.name)); if (r === "shared") setReady(null); else if (r === "failed") toast.error("Sharing is not available here. Use Open or Download."); }}><Printer className="h-4 w-4" />Share / Print / Save</Button>}
+              {ready.name.endsWith(".pdf") && <Button variant="secondary" onClick={() => { if (!openFile(ready.blob)) toast.error("The browser blocked the new tab. Allow pop-ups for this site or use Download."); }}><FileDown className="h-4 w-4" />Open PDF</Button>}
+              <Button variant="secondary" onClick={() => downloadFile(ready.blob, ready.name)}><Download className="h-4 w-4" />Download</Button>
+              <Button variant="ghost" onClick={() => setReady(null)}>Close</Button>
+            </div>
           </div>
         )}
       </Dialog>

@@ -1,3 +1,4 @@
+import { dataUrlToBlob, downloadFile } from "./save-file";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -5,19 +6,11 @@ export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
 export function downloadBlob(filename: string, content: string | Blob, type = "text/plain") {
   const blob = content instanceof Blob ? content : new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadFile(blob, filename);
 }
 
 export function downloadDataUrl(filename: string, dataUrl: string) {
-  const a = document.createElement("a");
-  a.href = dataUrl;
-  a.download = filename;
-  a.click();
+  downloadFile(dataUrlToBlob(dataUrl), filename);
 }
 
 /**

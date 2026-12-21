@@ -58,6 +58,17 @@ describe("sticker card", () => {
     expect((maxX - minX) / 10).toBeGreaterThan(38); // mm of actual QR modules (old layout: about 31 mm)
     expect(minX / 10).toBeGreaterThan(5); expect(maxX / 10).toBeLessThan(55);
   });
+  it("the tear-off line sits well BELOW the #serial, so tearing the strip off never damages the serial", () => {
+    renderSticker({ url: URL_, token: "PD2QKNW9YQAT", code: "DYG7 C2VQ H95C JZH9" }, 10);
+    const serial = rec.texts.find((t) => t.text.startsWith("#"))!;
+    expect(STICKER_MM.top).toBeGreaterThanOrEqual(69);
+    expect(STICKER_MM.top - serial.y / 10).toBeGreaterThanOrEqual(4);          // serial's middle is 4+ mm above the line (its bottom edge ~2.7 mm)
+    expect(STICKER_MM.top + STICKER_MM.strip).toBe(88);                        // the sticker keeps its size
+    for (const t of ["AKTİVASYON KODU", "DYG7 C2VQ H95C JZH9", "Bu kısmı aktif ettikten sonra koparıp atınız"]) {
+      const y = rec.texts.find((x) => x.text === t)!.y / 10;
+      expect(y).toBeGreaterThan(STICKER_MM.top + 1); expect(y).toBeLessThan(88 - 1);   // everything in the strip stays inside it
+    }
+  });
   it("prints the real activation code in the strip when given, a masked placeholder otherwise", () => {
     renderSticker({ url: URL_, token: "PD2QKNW9YQAT", code: "DYG7 C2VQ H95C JZH9" }, 10);
     expect(rec.texts.map((t) => t.text)).toContain("DYG7 C2VQ H95C JZH9");
