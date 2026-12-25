@@ -26,10 +26,11 @@ afterEach(() => { delete (globalThis as { document?: unknown }).document; delete
 const URL_ = "https://example.com/q/PD2QKNW9YQAT";
 
 describe("sticker card", () => {
-  it("keeps the physical size: 60 x 88 mm", () => {
+  it("physical size: 60 x 98 mm (both the dark part and the tear-off strip are 5 mm taller than before)", () => {
     renderSticker({ url: URL_, token: "PD2QKNW9YQAT" }, 10);
-    expect(STICKER_MM.w).toBe(60); expect(stickerHeightMm()).toBe(88);
-    expect(rec.size.w).toBe(600); expect(rec.size.h).toBe(880);
+    expect(STICKER_MM.w).toBe(60); expect(stickerHeightMm()).toBe(98);
+    expect(STICKER_MM.top).toBe(74.5); expect(STICKER_MM.strip).toBe(23.5);
+    expect(rec.size.w).toBe(600); expect(rec.size.h).toBe(980);
   });
   it("says 'Ulaşmak için kodu tarayın' and 'QRwith' (never the old texts)", () => {
     renderSticker({ url: URL_, token: "PD2QKNW9YQAT", code: "DYG7 C2VQ H95C JZH9" }, 10);
@@ -61,12 +62,12 @@ describe("sticker card", () => {
   it("the tear-off line sits well BELOW the #serial, so tearing the strip off never damages the serial", () => {
     renderSticker({ url: URL_, token: "PD2QKNW9YQAT", code: "DYG7 C2VQ H95C JZH9" }, 10);
     const serial = rec.texts.find((t) => t.text.startsWith("#"))!;
-    expect(STICKER_MM.top).toBeGreaterThanOrEqual(69);
-    expect(STICKER_MM.top - serial.y / 10).toBeGreaterThanOrEqual(4);          // serial's middle is 4+ mm above the line (its bottom edge ~2.7 mm)
-    expect(STICKER_MM.top + STICKER_MM.strip).toBe(88);                        // the sticker keeps its size
+    expect(STICKER_MM.top).toBeGreaterThanOrEqual(74);
+    expect(STICKER_MM.top - serial.y / 10).toBeGreaterThanOrEqual(8);          // 8+ mm of dark green between the serial and the line
+    expect(STICKER_MM.top + STICKER_MM.strip).toBe(98);
     for (const t of ["AKTİVASYON KODU", "DYG7 C2VQ H95C JZH9", "Bu kısmı aktif ettikten sonra koparıp atınız"]) {
       const y = rec.texts.find((x) => x.text === t)!.y / 10;
-      expect(y).toBeGreaterThan(STICKER_MM.top + 1); expect(y).toBeLessThan(88 - 1);   // everything in the strip stays inside it
+      expect(y).toBeGreaterThan(STICKER_MM.top + 5); expect(y).toBeLessThan(98 - 2);   // everything in the strip stays inside it
     }
   });
   it("prints the real activation code in the strip when given, a masked placeholder otherwise", () => {

@@ -2,12 +2,11 @@ import QRCode from "qrcode";
 import { LOGO } from "@/config/logo";
 import { formatSerial } from "./serial";
 
-/** Physical sticker: 60 mm wide, 88 mm high: a 69.5 mm QR card on top and an 18.5 mm tear-off activation strip below the dashed line. */
-/** The tear-off line sits at `top`: 4 mm BELOW the serial number, so tearing along it never damages the #serial (total height stays 88 mm). */
-export const STICKER_MM = { w: 60, top: 69.5, strip: 18.5 } as const;
+import { COLORS, LAYOUT, STICKER_H_MM, STICKER_MM } from "./sticker-layout";
+export { STICKER_MM } from "./sticker-layout";
 export const PX_PER_MM = 300 / 25.4; // 300 dpi
 /** Every card carries the tear-off activation strip, so the height is constant. (The argument is kept for older callers.) */
-export const stickerHeightMm = (_hasCode?: boolean) => STICKER_MM.top + STICKER_MM.strip; // eslint-disable-line @typescript-eslint/no-unused-vars
+export const stickerHeightMm = (_hasCode?: boolean) => STICKER_H_MM; // eslint-disable-line @typescript-eslint/no-unused-vars
 
 /** `code` is the plain activation code. Without it the strip is still drawn, with a masked placeholder (never a fake code). */
 export interface StickerInput { url: string; token: string; code?: string }
@@ -62,59 +61,59 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is not available.");
 
-  roundRect(ctx, 0, 0, W, H, mm(4)); ctx.clip();
+  roundRect(ctx, 0, 0, W, H, mm(LAYOUT.corner)); ctx.clip();
   ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H);
 
   // --- top card (dark green)
-  ctx.fillStyle = "#123C32"; ctx.fillRect(0, 0, W, mm(STICKER_MM.top));
+  ctx.fillStyle = COLORS.dark; ctx.fillRect(0, 0, W, mm(STICKER_MM.top));
 
   // logo mark + name, centred at the top (same mark as the website)
-  const logoSize = mm(7.4), gap = mm(2.2), name = "QRwith";
-  ctx.textBaseline = "middle"; ctx.font = `700 ${mm(4.8)}px ${FONT}`;
+  const logoSize = mm(LAYOUT.logo.size), gap = mm(LAYOUT.logo.gap), name = "QRwith";
+  ctx.textBaseline = "middle"; ctx.font = `700 ${mm(LAYOUT.logo.nameSize)}px ${FONT}`;
   const nameW = ctx.measureText(name).width;
-  const groupX = (W - (logoSize + gap + nameW)) / 2, headY = mm(3.2);
+  const groupX = (W - (logoSize + gap + nameW)) / 2, headY = mm(LAYOUT.logo.y);
   drawLogoMark(ctx, groupX, headY, logoSize);
   ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "left";
-  ctx.fillText(name, groupX + logoSize + gap, headY + logoSize / 2 + mm(0.1));
+  ctx.fillText(name, groupX + logoSize + gap, headY + logoSize / 2 + mm(LAYOUT.logo.nameDy));
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#B8DDAE"; ctx.font = `600 ${mm(3)}px ${FONT}`; ctx.fillText("Ulaşmak için kodu tarayın", W / 2, mm(14.3));
+  ctx.fillStyle = COLORS.mint; ctx.font = `600 ${mm(LAYOUT.caption.size)}px ${FONT}`; ctx.fillText("Ulaşmak için kodu tarayın", W / 2, mm(LAYOUT.caption.y));
 
   // large white square QR card: nearly the full width of the sticker (the sticker itself keeps its size)
-  const card = mm(46), cx = (W - card) / 2, cy = mm(16.6);
-  ctx.fillStyle = "#FFFFFF"; roundRect(ctx, cx, cy, card, card, mm(3)); ctx.fill();
+  const card = mm(LAYOUT.qr.card), cx = (W - card) / 2, cy = mm(LAYOUT.qr.y);
+  ctx.fillStyle = "#FFFFFF"; roundRect(ctx, cx, cy, card, card, mm(LAYOUT.qr.radius)); ctx.fill();
   const qr = QRCode.create(input.url, { errorCorrectionLevel: "M" });
-  const n = qr.modules.size, quiet = 1; // the white card around the code already provides the quiet zone
-  const area = card - mm(2.6) * 2;
+  const n = qr.modules.size, quiet = LAYOUT.qr.quiet; // the white card around the code already provides the quiet zone
+  const area = card - mm(LAYOUT.qr.pad) * 2;
   const mod = area / (n + quiet * 2);
   const ox = cx + (card - mod * n) / 2, oy = cy + (card - mod * n) / 2;
-  ctx.fillStyle = "#123C32";
+  ctx.fillStyle = COLORS.dark;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules.get(r, c)) ctx.fillRect(Math.floor(ox + c * mod), Math.floor(oy + r * mod), Math.ceil(mod), Math.ceil(mod));
 
   // serial number: one block, "#" prefix, so it is not mistaken for the activation code
-  ctx.fillStyle = "#B8DDAE"; ctx.font = `700 ${mm(2.6)}px ${MONO}`; ctx.fillText(formatSerial(input.token), W / 2, mm(64.4));
+  ctx.fillStyle = COLORS.mint; ctx.font = `700 ${mm(LAYOUT.serial.size)}px ${MONO}`; ctx.fillText(formatSerial(input.token), W / 2, mm(LAYOUT.serial.y));
 
   // --- tear-off strip with activation code (always drawn)
   {
     const top = mm(STICKER_MM.top);
-    ctx.fillStyle = "#DDF3E9"; ctx.fillRect(0, top, W, H - top);
-    ctx.strokeStyle = "#168B62"; ctx.lineWidth = mm(0.35); ctx.setLineDash([mm(1.4), mm(1)]);
-    ctx.beginPath(); ctx.moveTo(mm(3), top); ctx.lineTo(W - mm(3), top); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = COLORS.light; ctx.fillRect(0, top, W, H - top);
+    ctx.strokeStyle = COLORS.brand; ctx.lineWidth = mm(LAYOUT.tear.width); ctx.setLineDash([mm(LAYOUT.tear.dash[0]), mm(LAYOUT.tear.dash[1])]);
+    ctx.beginPath(); ctx.moveTo(mm(LAYOUT.tear.inset), top); ctx.lineTo(W - mm(LAYOUT.tear.inset), top); ctx.stroke(); ctx.setLineDash([]);
 
-    ctx.fillStyle = "#123C32";
-    ctx.font = `700 ${mm(2.2)}px ${FONT}`;
-    ctx.fillText("AKTİVASYON KODU", W / 2, mm(74.3));
+    ctx.fillStyle = COLORS.dark;
+    ctx.font = `700 ${mm(LAYOUT.strip.label.size)}px ${FONT}`;
+    ctx.fillText("AKTİVASYON KODU", W / 2, mm(STICKER_MM.top + LAYOUT.strip.label.dy));
     const shown = input.code ?? MASKED_CODE;
-    ctx.fillStyle = input.code ? "#123C32" : "rgba(18,60,50,.45)";
-    fitText(ctx, shown, (px) => `700 ${px}px ${MONO}`, mm(4.6), mm(54));
-    ctx.fillText(shown, W / 2, mm(79.6));
-    ctx.fillStyle = "#202722";
+    ctx.fillStyle = input.code ? COLORS.dark : "rgba(18,60,50,.45)";
+    fitText(ctx, shown, (px) => `700 ${px}px ${MONO}`, mm(LAYOUT.strip.code.size), mm(LAYOUT.strip.code.maxW));
+    ctx.fillText(shown, W / 2, mm(STICKER_MM.top + LAYOUT.strip.code.dy));
+    ctx.fillStyle = COLORS.ink;
     const note = "Bu kısmı aktif ettikten sonra koparıp atınız";
-    fitText(ctx, note, (px) => `italic 500 ${px}px ${FONT}`, mm(2.5), mm(54));
-    ctx.fillText(note, W / 2, mm(84.6));
+    fitText(ctx, note, (px) => `italic 500 ${px}px ${FONT}`, mm(LAYOUT.strip.note.size), mm(LAYOUT.strip.note.maxW));
+    ctx.fillText(note, W / 2, mm(STICKER_MM.top + LAYOUT.strip.note.dy));
   }
 
-  ctx.strokeStyle = "#B8DDAE"; ctx.lineWidth = mm(0.4); roundRect(ctx, 0, 0, W, H, mm(4)); ctx.stroke();
+  ctx.strokeStyle = COLORS.mint; ctx.lineWidth = mm(0.4); roundRect(ctx, 0, 0, W, H, mm(LAYOUT.corner)); ctx.stroke();
   return canvas.toDataURL("image/png");
 }
 

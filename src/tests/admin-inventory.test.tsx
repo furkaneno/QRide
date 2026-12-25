@@ -18,12 +18,12 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { uid: "admin1" }, isAdmin: true, loading: false }) }));
 vi.mock("@/lib/admin-service", () => svc);
 vi.mock("@/lib/sticker", () => ({ renderSticker: stk.renderSticker, renderStickers: stk.renderStickers, stickerHeightMm: () => 88 }));
-vi.mock("@/lib/sticker-pdf", () => ({ buildStickerPdf: vi.fn(async () => new Blob(["pdf"])) }));
+vi.mock("@/lib/sticker-vector", () => ({ buildVectorCardsPdf: vi.fn(async () => new Blob(["pdf"], { type: "application/pdf" })) }));
 vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), ...ui }));
 vi.mock("@/lib/save-file", async (orig) => ({ ...(await orig<typeof import("@/lib/save-file")>()), isTouchDevice: () => sf.touch, canShareFile: () => sf.canShare, saveImage: sf.saveImage, printImage: sf.printImage, shareFile: sf.shareFile, openFile: sf.openFile, downloadFile: sf.downloadFile }));
 
 import Inventory from "@/app/admin/inventory/page";
-import { buildStickerPdf } from "@/lib/sticker-pdf";
+import { buildVectorCardsPdf as buildStickerPdf } from "@/lib/sticker-vector";
 
 const ts = (iso: string) => ({ toDate: () => new Date(iso) });
 const base = { batchId: "b1", pendingTransferHash: null, createdAt: ts("2026-12-01T10:00:00"), activatedAt: null, updatedAt: ts("2026-12-01T10:00:00") };
@@ -274,9 +274,9 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
     expect((svc.reissueActivationCodes.mock.calls[0][0] as { token: string }[]).map((r) => r.token)).toEqual(["D2E3F4G5H6J7"]);
-    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string; code?: string }[];
+    const inputs = vi.mocked(buildStickerPdf).mock.calls[0][0] as { token: string; code?: string }[];
     expect(inputs.map((i) => [i.token, i.code])).toEqual([["B7Y3MNA8X92K", "BBBB BBBB BBBB BBBB"], ["D2E3F4G5H6J7", "AAAA BBBB CCCC DDD0"], ["UNYCSBAQPL94", "AAAA AAAA AAAA AAAA"]]);
-    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf");
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-vector-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf");
   });
   it("when every printed QR has a readable code NOTHING is reissued", async () => {
     svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "B"), copy(R.a, "A")]));
@@ -288,7 +288,7 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
     expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
-    expect((stk.renderStickers.mock.calls[0][0] as { code?: string }[]).map((i) => i.code)).toEqual(["B", "A"]);
+    expect((vi.mocked(buildStickerPdf).mock.calls[0][0] as { code?: string }[]).map((i) => i.code)).toEqual(["B", "A"]);
   });
   it("without any stored codes, printing not-activated QRs issues new codes without asking for a tick", async () => {
     const dlg = await openSheet(); const user = userEvent.setup();
@@ -306,11 +306,11 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
     expect(svc.reissueActivationCodes).not.toHaveBeenCalled();
-    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string; code?: string }[];
+    const inputs = vi.mocked(buildStickerPdf).mock.calls[0][0] as { token: string; code?: string }[];
     expect(inputs).toHaveLength(4);
     expect(inputs.find((i) => i.token === "C5Z8PQRSTUVW")!.code).toBe("CCCC CCCC CCCC CCCC");
     expect(inputs.filter((i) => i.token !== "C5Z8PQRSTUVW").every((i) => i.code === undefined)).toBe(true);
-    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-activated-1-last.pdf", expect.anything(), "application/pdf");
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-vector-cards-activated-1-last.pdf", expect.anything(), "application/pdf");
   });
   it("'All' prints activated and not-activated QRs together, in number order", async () => {
     svc.getAdminCodes.mockResolvedValue(new Map([copy(R.b, "B"), copy(R.a, "A"), copy(R.c, "C")]));
@@ -318,9 +318,9 @@ describe("inventory: print sheet (number range, status filter, no confirmation b
     await user.click(within(dlg).getByRole("button", { name: "All" }));
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
     await waitFor(() => expect(buildStickerPdf).toHaveBeenCalledTimes(1));
-    const inputs = stk.renderStickers.mock.calls[0][0] as { token: string }[];
+    const inputs = vi.mocked(buildStickerPdf).mock.calls[0][0] as { token: string }[];
     expect(inputs.map((i) => i.token)).toEqual(["B7Y3MNA8X92K", "C5Z8PQRSTUVW", "D2E3F4G5H6J7", "E9K2M3N4P5Q6", "F3H4J5K6L7M8", "G2N3P4Q5R6S7", "UNYCSBAQPL94"]);
-    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-all-1-last.pdf", expect.anything(), "application/pdf");
+    expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-vector-cards-all-1-last.pdf", expect.anything(), "application/pdf");
   });
   it("a filter that leaves nothing to print disables both buttons", async () => {
     const dlg = await openSheet(); const user = userEvent.setup();
@@ -563,13 +563,13 @@ describe("saving and printing on a phone (iPhone / Android)", () => {
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
     await user.click(within(dlg).getByRole("button", { name: /^print$/i }));
     const ready = await screen.findByRole("dialog", { name: /your file is ready/i });
-    expect(within(ready).getByText("qrwith-cards-unclaimed-1-last.pdf")).toBeTruthy();
+    expect(within(ready).getByText("qrwith-vector-cards-unclaimed-1-last.pdf")).toBeTruthy();
     expect(buildStickerPdf).toHaveBeenCalledTimes(1);
     expect(ui.downloadBlob).not.toHaveBeenCalled(); expect(printSpy).not.toHaveBeenCalled();
     await user.click(within(ready).getByRole("button", { name: /share \/ print \/ save/i }));
     expect(sf.shareFile).toHaveBeenCalledTimes(1);
     const file = sf.shareFile.mock.calls[0][0] as File;
-    expect(file.name).toBe("qrwith-cards-unclaimed-1-last.pdf");
+    expect(file.name).toBe("qrwith-vector-cards-unclaimed-1-last.pdf");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /your file is ready/i })).toBeNull()); // shared: closed
   });
   it("phone: 'Download PDF' gives the same ready dialog; Open PDF and Download work as real taps", async () => {
@@ -580,7 +580,7 @@ describe("saving and printing on a phone (iPhone / Android)", () => {
     await user.click(within(ready).getByRole("button", { name: /open pdf/i }));
     expect(sf.openFile).toHaveBeenCalledTimes(1);
     await user.click(within(ready).getByRole("button", { name: /^download$/i }));
-    expect(sf.downloadFile).toHaveBeenCalledWith(expect.any(Blob), "qrwith-cards-unclaimed-1-last.pdf");
+    expect(sf.downloadFile).toHaveBeenCalledWith(expect.any(Blob), "qrwith-vector-cards-unclaimed-1-last.pdf");
   });
   it("phone without a share sheet: Open PDF and Download are still there", async () => {
     sf.touch = true; sf.canShare = false;
@@ -601,7 +601,7 @@ describe("saving and printing on a phone (iPhone / Android)", () => {
   it("on a computer nothing changes: Download PDF downloads, no ready dialog", async () => {
     const { user, dlg } = await printSheet();
     await user.click(within(dlg).getByRole("button", { name: /^download pdf$/i }));
-    await waitFor(() => expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf"));
+    await waitFor(() => expect(ui.downloadBlob).toHaveBeenCalledWith("qrwith-vector-cards-unclaimed-1-last.pdf", expect.anything(), "application/pdf"));
     expect(screen.queryByRole("dialog", { name: /your file is ready/i })).toBeNull();
   });
   it("phone: Inventory Excel is offered through the same ready dialog", async () => {
