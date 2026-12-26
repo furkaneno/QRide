@@ -109,7 +109,9 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] Print sheet > Print and > Download PDF: a "Your file is ready" box appears; "Share / Print / Save" opens the share sheet, "Open PDF" opens the PDF in the phone's viewer
 - [ ] Printed or saved card: the dashed tear line is clearly below #serial, nothing is cut off
 
-## Added in r14 (send the PDF to the print shop only after these)
-- [ ] Print sheet > Download PDF: file `qrwith-vector-cards-...pdf`, one card per page; open it in Acrobat / Preview: zoom 800 %, QR and letters stay razor sharp
-- [ ] Acrobat > Preflight / Output Preview (or ask the shop): no images, no fonts, page 66 x 104 mm, trim 60 x 98 mm
-- [ ] Print ONE page at 100 % ("actual size") and scan the printed QR with 2 phones; check the dashed line has about 5 mm of dark green above and light green below
+## Added in r15 (send the PDF to the print shop only after these)
+- [ ] Print sheet > Download PDF (computer and phone): file `qrwith-vector-cards-...pdf`, A4 pages with 9 cards (3 x 3) and visible gaps; the last page may have fewer
+- [ ] Open it in Acrobat / Preview: zoom 800 %, QR codes, logo and letters stay razor sharp; the pink thin outline is the die-cut layer (View > Show/Hide > Layers; it is not printed)
+- [ ] Acrobat > Preflight / Output Preview (or ask the shop): no images, no fonts, spot colour CutContour present
+- [ ] Print ONE page at 100 % ("actual size") and scan 3 printed QR codes with 2 phones; check the tear line and the notches look like the mock-up
+- [ ] Print sheet > Print (own printer) gives the same 3 x 3 layout on A4

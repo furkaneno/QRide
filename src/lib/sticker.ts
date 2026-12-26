@@ -61,11 +61,9 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is not available.");
 
-  roundRect(ctx, 0, 0, W, H, mm(LAYOUT.corner)); ctx.clip();
-  ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H);
-
-  // --- top card (dark green)
-  ctx.fillStyle = COLORS.dark; ctx.fillRect(0, 0, W, mm(STICKER_MM.top));
+  // Two rounded pieces that touch along the tear line (the corners where they meet leave small notches). Outside them the PNG is transparent.
+  const cornerR = mm(LAYOUT.corner), tearY = mm(STICKER_MM.top);
+  ctx.fillStyle = COLORS.dark; roundRect(ctx, 0, 0, W, tearY, cornerR); ctx.fill();
 
   // logo mark + name, centred at the top (same mark as the website)
   const logoSize = mm(LAYOUT.logo.size), gap = mm(LAYOUT.logo.gap), name = "QRwith";
@@ -96,9 +94,8 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
   // --- tear-off strip with activation code (always drawn)
   {
     const top = mm(STICKER_MM.top);
-    ctx.fillStyle = COLORS.light; ctx.fillRect(0, top, W, H - top);
-    ctx.strokeStyle = COLORS.brand; ctx.lineWidth = mm(LAYOUT.tear.width); ctx.setLineDash([mm(LAYOUT.tear.dash[0]), mm(LAYOUT.tear.dash[1])]);
-    ctx.beginPath(); ctx.moveTo(mm(LAYOUT.tear.inset), top); ctx.lineTo(W - mm(LAYOUT.tear.inset), top); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = COLORS.light; roundRect(ctx, 0, top, W, H - top, cornerR); ctx.fill();
+    
 
     ctx.fillStyle = COLORS.dark;
     ctx.font = `700 ${mm(LAYOUT.strip.label.size)}px ${FONT}`;
@@ -113,7 +110,11 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
     ctx.fillText(note, W / 2, mm(STICKER_MM.top + LAYOUT.strip.note.dy));
   }
 
-  ctx.strokeStyle = COLORS.mint; ctx.lineWidth = mm(0.4); roundRect(ctx, 0, 0, W, H, mm(LAYOUT.corner)); ctx.stroke();
+  ctx.strokeStyle = COLORS.mint; ctx.lineWidth = mm(0.4);
+  roundRect(ctx, 0, 0, W, tearY, cornerR); ctx.stroke(); roundRect(ctx, 0, tearY, W, H - tearY, cornerR); ctx.stroke();
+  // the dashed tear line is drawn LAST so the outlines of the two pieces do not hide it
+  ctx.strokeStyle = COLORS.brand; ctx.lineWidth = mm(LAYOUT.tear.width); ctx.setLineDash([mm(LAYOUT.tear.dash[0]), mm(LAYOUT.tear.dash[1])]);
+  ctx.beginPath(); ctx.moveTo(mm(LAYOUT.tear.inset), tearY); ctx.lineTo(W - mm(LAYOUT.tear.inset), tearY); ctx.stroke(); ctx.setLineDash([]);
   return canvas.toDataURL("image/png");
 }
 

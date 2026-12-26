@@ -18,12 +18,12 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { uid: "admin1" }, isAdmin: true, loading: false }) }));
 vi.mock("@/lib/admin-service", () => svc);
 vi.mock("@/lib/sticker", () => ({ renderSticker: stk.renderSticker, renderStickers: stk.renderStickers, stickerHeightMm: () => 88 }));
-vi.mock("@/lib/sticker-vector", () => ({ buildVectorCardsPdf: vi.fn(async () => new Blob(["pdf"], { type: "application/pdf" })) }));
+vi.mock("@/lib/sticker-vector", () => ({ buildVectorSheetPdf: vi.fn(async () => new Blob(["pdf"], { type: "application/pdf" })) }));
 vi.mock("@/lib/utils", async (orig) => ({ ...(await orig<typeof import("@/lib/utils")>()), ...ui }));
 vi.mock("@/lib/save-file", async (orig) => ({ ...(await orig<typeof import("@/lib/save-file")>()), isTouchDevice: () => sf.touch, canShareFile: () => sf.canShare, saveImage: sf.saveImage, printImage: sf.printImage, shareFile: sf.shareFile, openFile: sf.openFile, downloadFile: sf.downloadFile }));
 
 import Inventory from "@/app/admin/inventory/page";
-import { buildVectorCardsPdf as buildStickerPdf } from "@/lib/sticker-vector";
+import { buildVectorSheetPdf as buildStickerPdf } from "@/lib/sticker-vector";
 
 const ts = (iso: string) => ({ toDate: () => new Date(iso) });
 const base = { batchId: "b1", pendingTransferHash: null, createdAt: ts("2026-12-01T10:00:00"), activatedAt: null, updatedAt: ts("2026-12-01T10:00:00") };

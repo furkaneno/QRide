@@ -142,6 +142,14 @@ export class PageCanvas {
   }
   rect(x: number, y: number, w: number, h: number) { this.path([["M", x, y], ["L", x + w, y], ["L", x + w, y + h], ["L", x, y + h], ["Z"]]); }
   fill() { this.ops.push("f"); }
+  /** Clips everything that follows (until restore) to the path drawn last. */
+  clip() { this.ops.push("W n"); }
+  clipRect(x: number, y: number, w: number, h: number) { this.rect(x, y, w, h); this.clip(); }
+  /** Starts drawing into optional-content layer #i (see PdfOptions.layers). Must be closed with endLayer(). */
+  beginLayer(i: number) { this.ops.push(`/OC /OC${i} BDC`); }
+  endLayer() { this.ops.push("EMC"); }
+  /** Stroke colour = spot colour #i (see PdfOptions.spots), full tint. */
+  spotStroke(i: number) { this.ops.push(`/CS${i} CS 1 SCN`); }
   stroke() { this.ops.push("S"); }
   fillPath(segs: readonly Seg[], hex?: string) { if (hex) this.fillColor(hex); this.path(segs); this.fill(); }
   strokePath(segs: readonly Seg[]) { this.path(segs); this.stroke(); }
@@ -152,10 +160,17 @@ export class PageCanvas {
 /* ---------------------------------------------------------------- PDF file */
 
 export interface PdfPage { canvas: PageCanvas; /** trim edge inset from every side, mm (the rest is bleed) */ trimInsetMm: number }
+export interface PdfOptions {
+  /** Optional-content layers (usable with canvas.beginLayer(i)). They show on screen but are NOT printed by default. */
+  layers?: { name: string }[];
+  /** Spot colours (usable with canvas.spotStroke(i)); `cmyk` is the fallback appearance. */
+  spots?: { name: string; cmyk: [number, number, number, number] }[];
+}
 
 const enc = new TextEncoder();
 
-export function buildPdf(pages: PdfPage[], info: { title: string; producer: string; creator?: string }): Uint8Array {
+export function buildPdf(pages: PdfPage[], info: { title: string; producer: string; creator?: string }, opts: PdfOptions = {}): Uint8Array {
+  const layers = opts.layers ?? [], spots = opts.spots ?? [];
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
   let pos = 0;
@@ -165,19 +180,30 @@ export function buildPdf(pages: PdfPage[], info: { title: string; producer: stri
   const esc = (s: string) => s.replace(/[\\()]/g, "\\$&").replace(/[^\x20-\x7e]/g, "?");
 
   text("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n"); // (binary comment: tells tools this is a binary file)
-  // ids: 1 catalog, 2 pages, 3 info, then page i -> 4 + 2i, content -> 5 + 2i
-  const pageIds = pages.map((_, i) => 4 + i * 2);
-  obj(1, "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>");
+  // ids: 1 catalog, 2 pages, 3 info, 4.. layers, then page i -> first + 2i, its content -> first + 2i + 1
+  const ocgIds = layers.map((_, i) => 4 + i);
+  const first = 4 + layers.length;
+  const pageIds = pages.map((_, i) => first + i * 2);
+  const ocRefs = ocgIds.map((id) => `${id} 0 R`).join(" ");
+  const oc = layers.length
+    ? ` /OCProperties << /OCGs [${ocRefs}] /D << /Order [${ocRefs}] /ON [${ocRefs}] /AS [<< /Event /Print /Category [/Print] /OCGs [${ocRefs}] >> << /Event /View /Category [/View] /OCGs [${ocRefs}] >> << /Event /Export /Category [/Export] /OCGs [${ocRefs}] >>] >> >>`
+    : "";
+  obj(1, `<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >>${oc} >>`);
   obj(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`);
   obj(3, `<< /Title (${esc(info.title)}) /Producer (${esc(info.producer)}) /Creator (${esc(info.creator ?? info.producer)}) >>`);
+  layers.forEach((l, i) => obj(ocgIds[i], `<< /Type /OCG /Name (${esc(l.name)}) /Intent [/View /Design] /Usage << /View << /ViewState /ON >> /Print << /PrintState /OFF >> /Export << /ExportState /OFF >> >> >>`));
+  const props = layers.length ? ` /Properties << ${ocgIds.map((id, i) => `/OC${i} ${id} 0 R`).join(" ")} >>` : "";
+  const cspaces = spots.length
+    ? ` /ColorSpace << ${spots.map((sp, i) => `/CS${i} [/Separation /${sp.name.replace(/[^A-Za-z0-9_-]/g, "")} /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [${sp.cmyk.map(n).join(" ")}] /N 1 >>]`).join(" ")} >>`
+    : "";
   pages.forEach((pg, i) => {
     const W = n(pg.canvas.widthMm * PT), H = n(pg.canvas.heightMm * PT), b = n(pg.trimInsetMm * PT);
     const tr = `[${b} ${b} ${n(pg.canvas.widthMm * PT - pg.trimInsetMm * PT)} ${n(pg.canvas.heightMm * PT - pg.trimInsetMm * PT)}]`;
-    obj(4 + i * 2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /CropBox [0 0 ${W} ${H}] /BleedBox [0 0 ${W} ${H}] /TrimBox ${tr} /ArtBox ${tr} /Resources << >> /Contents ${5 + i * 2} 0 R >>`);
+    obj(first + i * 2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /CropBox [0 0 ${W} ${H}] /BleedBox [0 0 ${W} ${H}] /TrimBox ${tr} /ArtBox ${tr} /Resources <<${props}${cspaces} >> /Contents ${first + i * 2 + 1} 0 R >>`);
     const data = zlibSync(enc.encode(pg.canvas.content), { level: 9 });
-    obj(5 + i * 2, () => { text(`<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`); push(data); text("\nendstream"); });
+    obj(first + i * 2 + 1, () => { text(`<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`); push(data); text("\nendstream"); });
   });
-  const count = 4 + pages.length * 2;
+  const count = first + pages.length * 2;
   const xref = pos;
   text(`xref\n0 ${count}\n0000000000 65535 f \n`);
   for (let id = 1; id < count; id++) text(`${String(offsets[id]).padStart(10, "0")} 00000 n \n`);

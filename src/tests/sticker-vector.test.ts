@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { unzlibSync } from "fflate";
 import { LOGO } from "@/config/logo";
 import { buildPdf, PageCanvas, parseSvgPath, rgb, roundRectSegs, type Seg } from "@/lib/pdf-vector";
-import { buildVectorCardsBytes, buildVectorCardsPdf, loadVectorFonts } from "@/lib/sticker-vector";
-import { BLEED_MM, STICKER_H_MM, STICKER_MM } from "@/lib/sticker-layout";
+import { buildVectorSheetBytes, buildVectorSheetPdf, loadVectorFonts } from "@/lib/sticker-vector";
+import { SHEET, SHEET_PER_PAGE, STICKER_H_MM, STICKER_MM, sheetCell } from "@/lib/sticker-layout";
 
 const loader = async (f: string) => { const b = readFileSync(`public/fonts/${f}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 const CARDS = [
@@ -78,80 +78,119 @@ describe("page drawing", () => {
   it("rgb() converts hex to PDF colour numbers", () => { expect(rgb("#FF0000")).toBe("1 0 0"); expect(rgb("#168B62").split(" ")).toHaveLength(3); expect(() => rgb("red")).toThrow(); });
 });
 
-describe("the vector print-shop PDF", () => {
-  it("is a valid PDF: header, one page per card, every xref entry points at its object", async () => {
+const many = (n: number, withCode = true) => Array.from({ length: n }, (_, i) => { const t = String(i).padStart(12, "A"); return { url: `https://qrwith.vercel.app/q/${t}`, token: t, ...(withCode ? { code: "DYG7 C2VQ H95C JZH9" } : {}) }; });
+const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
+
+describe("the vector print-shop PDF (A4 sheets, 3 x 3)", () => {
+  it("is a valid PDF: header, 2 pages for 11 cards, every xref entry points at its object", async () => {
     const fonts = await loadVectorFonts(loader);
-    const pdf = buildVectorCardsBytes(CARDS, fonts); const txt = latin(pdf);
+    const pdf = buildVectorSheetBytes(many(11), fonts); const txt = latin(pdf);
     expect(txt.startsWith("%PDF-1.5")).toBe(true); expect(txt.trimEnd().endsWith("%%EOF")).toBe(true);
     expect(txt).toMatch(/\/Type \/Pages \/Count 2 /);
     const xr = txt.slice(txt.lastIndexOf("\nxref\n") + 1).split("\n"); const size = Number(xr[1].split(" ")[1]);
-    expect(size).toBe(4 + 2 * 2);
+    expect(size).toBe(4 + 1 + 2 * 2);                                   // catalog, pages, info, 1 layer, 2 x (page + content)
     for (let id = 1; id < size; id++) { const off = Number(xr[2 + id].slice(0, 10)); expect(txt.slice(off, off + 8)).toBe(`${id} 0 obj\n`.slice(0, 8)); }
     expect(Number(txt.match(/startxref\n(\d+)/)![1])).toBe(txt.lastIndexOf("\nxref\n") + 1);
   });
-  it("page = card + 3 mm bleed on every side (66 x 104 mm); TrimBox is the exact 60 x 98 mm card", async () => {
-    const fonts = await loadVectorFonts(loader); const txt = latin(buildVectorCardsBytes(CARDS.slice(0, 1), fonts));
-    const pt = ptn;
-    expect(BLEED_MM).toBe(3); expect(STICKER_MM.w).toBe(60); expect(STICKER_H_MM).toBe(98);
-    expect(txt).toContain(`/MediaBox [0 0 ${pt(66)} ${pt(104)}]`);
-    expect(txt).toContain(`/BleedBox [0 0 ${pt(66)} ${pt(104)}]`);
-    expect(txt).toContain(`/TrimBox [${pt(3)} ${pt(3)} ${pt(63)} ${pt(101)}]`);
+  it("pages are A4 (210 x 297 mm) and hold 9 cards each: 9 + 9 + 1 for 19 cards", async () => {
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(19), fonts); const txt = latin(pdf);
+    expect(count(txt, /\/Type \/Page /g)).toBe(3);
+    expect(count(txt, new RegExp(`/MediaBox \\[0 0 ${ptn(210)} ${ptn(297)}\\]`, "g"))).toBe(3);
+    const perPage = pageStreams(pdf).map((c) => count(c, /\/OC \/OC0 BDC/g));       // one die-cut block per card
+    expect(perPage).toEqual([9, 9, 1]);
+    expect(SHEET_PER_PAGE).toBe(9);
   });
-  it("the bleed is configurable", async () => {
-    const fonts = await loadVectorFonts(loader); const txt = latin(buildVectorCardsBytes(CARDS.slice(0, 1), fonts, { bleedMm: 5 }));
-    expect(txt).toContain(`/MediaBox [0 0 ${ptn(70)} ${ptn(108)}]`);
+  it("an empty list gives a valid empty document, exactly 9 cards give exactly one page", async () => {
+    const fonts = await loadVectorFonts(loader);
+    expect(count(latin(buildVectorSheetBytes([], fonts)), /\/Type \/Page /g)).toBe(0);
+    expect(count(latin(buildVectorSheetBytes(many(9), fonts)), /\/Type \/Page /g)).toBe(1);
+    expect(count(latin(buildVectorSheetBytes(many(10), fonts)), /\/Type \/Page /g)).toBe(2);
   });
   it("contains ONLY vector geometry: no images, no fonts, no text operators, no external objects", async () => {
-    const fonts = await loadVectorFonts(loader); const pdf = buildVectorCardsBytes(CARDS, fonts);
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(9).concat(many(2, false)), fonts);
     const raw = latin(pdf);
     for (const bad of ["/Subtype /Image", "/XObject", "/Font", "/DCTDecode", "/JPXDecode", "/CCITTFax", "/JBIG2"]) expect(raw, bad).not.toContain(bad);
     for (const content of pageStreams(pdf)) {
-      expect(content).not.toMatch(/\bBT\b|\bET\b|\bTj\b|\bTJ\b|\bDo\b|\bBI\b|\bsh\b/); // no text, no image, no shading
-      expect(content).toMatch(/\bm\b/); expect(content).toMatch(/\bl\b/); expect(content).toMatch(/\bc\b/); // lines + curves (letters, logo corners)
-      expect(content).toMatch(/\bf\b/); expect(content).toMatch(/\bS\b/);                                     // filled shapes + the stroked tear line / logo
-      expect(content).toMatch(/\[[\d. ]+\] 0 d/);                                                              // the dashed tear line is a real dash pattern
+      expect(content).not.toMatch(/\bBT\b|\bET\b|\bTj\b|\bTJ\b|\bDo\b|\bBI\b|\bsh\b/);
+      expect(content).toMatch(/\bm\b/); expect(content).toMatch(/\bl\b/); expect(content).toMatch(/\bc\b/);
+      expect(content).toMatch(/\bf\b/); expect(content).toMatch(/\bS\b/);
+      expect(content).toMatch(/\[[\d. ]+\] 0 d/);                                   // the dashed tear line is a real dash pattern
     }
   });
-  it("pages hold the card: two full-bleed backgrounds, the QR as one fill of rectangles, letters as outlines (masked card differs from the coded card)", async () => {
-    const fonts = await loadVectorFonts(loader); const [a, b] = pageStreams(buildVectorCardsBytes(CARDS, fonts));
-    expect(a).not.toBe(b);
-    const W = ptn(66);
-    // both bleed rectangles span the whole page width (x from 0 to 66 mm)
-    expect(a.split("\n").filter((l) => l.startsWith("0 ") && l.endsWith(" m")).length).toBeGreaterThanOrEqual(2);
-    expect(a).toContain(`${W} `);
-    const darkQr = a.split(/ rg\n/).map((g) => g.split("\n")).filter((g) => g.filter((l) => l === "h").length > 100);
-    expect(darkQr.length).toBeGreaterThan(0);                        // the QR is one big fill with 100+ rectangles
+  it("rounded pieces with bleed: every card clips the dark and the light piece separately (no hairline between them)", async () => {
+    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(9), fonts));
+    expect(count(page, /\bW n\b/g)).toBe(2 * 9);
+    expect(count(page, /\bq\b/g)).toBeGreaterThanOrEqual(count(page, /\bQ\b/g));
+    expect(count(page, /\bq\b/g)).toBe(count(page, /\bQ\b/g));                   // every save has its restore
+  });
+  it("the die-cut line: a non-printing layer in the spot colour CutContour, two rounded pieces per card", async () => {
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(9), fonts); const raw = latin(pdf);
+    expect(raw).toMatch(/\/OCProperties << \/OCGs \[4 0 R\]/);
+    expect(raw).toMatch(/\/Type \/OCG \/Name \(Die-cut line/);
+    expect(raw).toMatch(/\/Print << \/PrintState \/OFF >>/); expect(raw).toMatch(/\/View << \/ViewState \/ON >>/);
+    expect(raw).toMatch(/\/ColorSpace << \/CS0 \[\/Separation \/CutContour \/DeviceCMYK/);
+    expect(raw).toMatch(/\/Properties << \/OC0 4 0 R >>/);
+    const [page] = pageStreams(pdf);
+    expect(count(page, /\/CS0 CS 1 SCN/g)).toBe(9);
+    expect(count(page, /\bEMC\b/g)).toBe(9);
+    const block = page.split("/OC /OC0 BDC")[1].split("EMC")[0];
+    expect(count(block, /\bS\b/g)).toBe(2);                                         // dark piece + light piece outlines
+    expect(count(block, /\bc\b/g)).toBe(8);                                         // 4 rounded corners each
+  });
+  it("cutLine: false leaves the layer out of the drawing", async () => {
+    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(9), fonts, { cutLine: false }));
+    expect(page).not.toContain("BDC"); expect(page).not.toContain("SCN");
+  });
+  it("each card sits in its grid cell: the die-cut outline of card i starts exactly where sheetCell(i) says", async () => {
+    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(9), fonts));
+    const blocks = page.split("/OC /OC0 BDC").slice(1);
+    expect(blocks).toHaveLength(9);
+    const PT = 72 / 25.4;
+    blocks.forEach((blk, i) => {
+      const m = /([\d.]+) ([\d.]+) m/.exec(blk)!;                          // first point: top edge of the dark piece, after the 4 mm corner
+      const { x, y } = sheetCell(i);
+      expect(Number(m[1])).toBeCloseTo((x + 4) * PT, 1);
+      expect(Number(m[2])).toBeCloseTo((297 - y) * PT, 1);
+    });
   });
   it("different URLs draw different QR geometry; the same card twice is byte-identical", async () => {
     const fonts = await loadVectorFonts(loader);
-    const one = pageStreams(buildVectorCardsBytes([CARDS[0], CARDS[0]], fonts));
-    expect(one[0]).toBe(one[1]);
-    const other = pageStreams(buildVectorCardsBytes([{ ...CARDS[0], url: "https://qrwith.vercel.app/q/ZZZZZZZZZZZZ", token: "ZZZZZZZZZZZZ" }], fonts))[0];
-    expect(other).not.toBe(one[0]);
+    const [a, b] = [pageStreams(buildVectorSheetBytes([CARDS[0]], fonts))[0], pageStreams(buildVectorSheetBytes([CARDS[0]], fonts))[0]];
+    expect(a).toBe(b);
+    expect(pageStreams(buildVectorSheetBytes([{ ...CARDS[0], url: "https://qrwith.vercel.app/q/ZZZZZZZZZZZZ", token: "ZZZZZZZZZZZZ" }], fonts))[0]).not.toBe(a);
+    expect(pageStreams(buildVectorSheetBytes([CARDS[1]], fonts))[0]).not.toBe(a);          // masked vs real code
   });
-  it("the code text is fitted into the strip: a long text is shrunk, never cut", async () => {
+  it("a long code text is shrunk to fit the strip, never cut", async () => {
     const fonts = await loadVectorFonts(loader);
-    const normal = pageStreams(buildVectorCardsBytes([CARDS[0]], fonts))[0].length;
-    const long = pageStreams(buildVectorCardsBytes([{ ...CARDS[0], code: "ABCD EFGH JKMN PQRS TUVW XYZ2 3456 7890" }], fonts))[0].length;
-    expect(long).toBeGreaterThan(normal); // more outlines were drawn, still on the same page
+    const normal = pageStreams(buildVectorSheetBytes([CARDS[0]], fonts))[0].length;
+    const long = pageStreams(buildVectorSheetBytes([{ ...CARDS[0], code: "ABCD EFGH JKMN PQRS TUVW XYZ2 3456 7890" }], fonts))[0].length;
+    expect(long).toBeGreaterThan(normal);
   });
-  it("buildVectorCardsPdf: returns an application/pdf Blob, reports progress for every card", async () => {
+  it("buildVectorSheetPdf: an application/pdf Blob; progress reports every card in order", async () => {
     const progress: number[] = [];
-    const blob = await buildVectorCardsPdf(CARDS, { loader, onProgress: (d) => progress.push(d) });
-    expect(blob.type).toBe("application/pdf"); expect(blob.size).toBeGreaterThan(2000); expect(progress).toEqual([1, 2]);
+    const blob = await buildVectorSheetPdf(many(11), { loader, onProgress: (d) => progress.push(d) });
+    expect(blob.type).toBe("application/pdf"); expect(blob.size).toBeGreaterThan(5000);
+    expect(progress).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
-  it("100 cards build quickly and stay small (vector, compressed)", async () => {
+  it("the Blob is the same document as the bytes", async () => {
     const fonts = await loadVectorFonts(loader);
-    const many = Array.from({ length: 100 }, (_, i) => { const t = String(i).padStart(12, "A"); return { url: `https://qrwith.vercel.app/q/${t}`, token: t, code: "DYG7 C2VQ H95C JZH9" }; });
-    const t0 = Date.now(); const pdf = buildVectorCardsBytes(many, fonts);
+    const blob = await buildVectorSheetPdf(CARDS, { loader }); const bytes = buildVectorSheetBytes(CARDS, fonts);
+    expect(blob.size).toBe(bytes.length);
+  });
+  it("100 cards (12 pages) build quickly and stay small (vector, compressed)", async () => {
+    const fonts = await loadVectorFonts(loader);
+    const t0 = Date.now(); const pdf = buildVectorSheetBytes(many(100), fonts);
     expect(Date.now() - t0).toBeLessThan(10000); expect(pdf.length).toBeLessThan(3_000_000);
+    expect(count(latin(pdf), /\/Type \/Page /g)).toBe(12);
   });
   it("a missing font file gives a clear error instead of a broken PDF", async () => {
     await expect(loadVectorFonts(async () => { throw new Error("Could not load the font Geist-Bold.ttf (404)."); })).rejects.toThrow(/Geist-Bold/);
   });
-  it("buildPdf alone: valid with zero content and a title", () => {
+  it("buildPdf alone: valid with zero content and a title; without layers there is no OCProperties", () => {
     const c = new PageCanvas(10, 10); const pdf = latin(buildPdf([{ canvas: c, trimInsetMm: 0 }], { title: "T (x)", producer: "P" }));
-    expect(pdf).toContain("/Title (T \\(x\\))");
+    expect(pdf).toContain("/Title (T \\(x\\))"); expect(pdf).not.toContain("OCProperties");
   });
-  it("progress callback type is optional", async () => { const f = vi.fn(); await buildVectorCardsPdf(CARDS.slice(0, 1), { loader, onProgress: f }); expect(f).toHaveBeenCalledTimes(1); });
+  it("sheet geometry check: cell 0 starts 9 mm from the left and 6.5 mm from the top", () => {
+    expect(sheetCell(0)).toEqual({ x: 9, y: 6.5 }); expect(SHEET.bleed).toBe(1.5); expect(STICKER_MM.w + SHEET.gapX).toBe(66); expect(STICKER_H_MM + SHEET.gapY).toBe(96);
+  });
 });

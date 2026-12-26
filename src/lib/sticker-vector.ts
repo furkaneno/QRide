@@ -3,14 +3,17 @@ import QRCode from "qrcode";
 import { LOGO } from "@/config/logo";
 import { buildPdf, PageCanvas, parseSvgPath, roundRectSegs, type Seg } from "./pdf-vector";
 import { formatSerial } from "./serial";
-import { BLEED_MM, COLORS, LAYOUT, STICKER_H_MM, STICKER_MM } from "./sticker-layout";
+import { COLORS, LAYOUT, SHEET, SHEET_PER_PAGE, STICKER_MM, sheetCell } from "./sticker-layout";
 import { MASKED_CODE, type StickerInput } from "./sticker";
 
 /**
  * The cards as a PURE VECTOR PDF for the print shop: the logo and the QR code are drawn as paths, every letter is converted
- * to outlines (no fonts to embed or substitute), nothing is a PNG / JPEG. One card per page; the page is the card plus a
- * 3 mm bleed on every side (MediaBox = BleedBox), the TrimBox marks the exact cut edge (60 x 98 mm, rounded corners 4 mm are
- * the die-cut's job, the artwork is full-bleed rectangles). Colours are RGB.
+ * to outlines (no fonts to embed or substitute), nothing is a PNG / JPEG.
+ *
+ * Layout: A4 pages, 3 x 3 = 9 cards per page, centred, with gaps (6 mm between columns, 4 mm between rows) and wide margins.
+ * The card is two rounded pieces (dark QR piece + light tear-off strip, 4 mm corners) that touch along the dashed tear line.
+ * Every piece has 1.5 mm of bleed (artwork running past the cut line). The true cut line is on a separate "die-cut" layer in
+ * the spot colour CutContour: it is visible on screen but is NOT printed. Colours are RGB.
  */
 export interface VectorFonts { bold: opentype.Font; italic: opentype.Font; mono: opentype.Font }
 
@@ -78,16 +81,24 @@ function drawLogo(c: PageCanvas, x: number, y: number, size: number) {
   c.restore();
 }
 
-/* ---- one card, drawn with its trim corner at (ox, oy) on a page that also holds the bleed */
+/* ---- one card, drawn with its top-left (trim) corner at (ox, oy) on the page */
 
-export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: VectorFonts, ox: number, oy: number, bleed: number) {
-  const W = STICKER_MM.w, top = STICKER_MM.top;
+export interface CardOptions { bleed: number; cutLine: boolean }
+
+export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: VectorFonts, ox: number, oy: number, o: CardOptions) {
+  const W = STICKER_MM.w, top = STICKER_MM.top, R = LAYOUT.corner, b = o.bleed, H = top + STICKER_MM.strip;
   const X = (v: number) => ox + v, Y = (v: number) => oy + v;
 
-  // backgrounds run into the bleed on every outer side
+  // --- artwork with bleed: each piece grown by `b` all round (rounded corners grow to R + b). The dark piece is clipped just
+  // below the tear line and the light piece is drawn over that overlap, so the two never leave a hairline between them.
   c.save();
-  c.fillColor(COLORS.dark); c.rect(X(-bleed), Y(-bleed), W + 2 * bleed, top + bleed); c.fill();
-  c.fillColor(COLORS.light); c.rect(X(-bleed), Y(top), W + 2 * bleed, STICKER_MM.strip + bleed); c.fill();
+  c.clipRect(X(-b - 1), Y(-b - 1), W + 2 * b + 2, top + b + 1 + 0.2);
+  c.fillPath(roundRectSegs(X(-b), Y(-b), W + 2 * b, top + 2 * b, R + b), COLORS.dark);
+  c.restore();
+  c.save();
+  c.clipRect(X(-b - 1), Y(top), W + 2 * b + 2, STICKER_MM.strip + b + 1);
+  c.fillPath(roundRectSegs(X(-b), Y(top - b), W + 2 * b, STICKER_MM.strip + 2 * b, R + b), COLORS.light);
+  c.restore();
 
   // logo + name, centred at the top
   const L = LAYOUT.logo;
@@ -118,7 +129,7 @@ export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: Vector
 
   drawText(c, fonts.mono, formatSerial(input.token), X(W / 2), Y(LAYOUT.serial.y), LAYOUT.serial.size, COLORS.mint);
 
-  // tear-off line + activation strip
+  // tear line (dashed) along the flat part where the two pieces touch + the activation strip
   c.save();
   c.strokeColor(COLORS.brand); c.lineWidth(LAYOUT.tear.width); c.dash(LAYOUT.tear.dash);
   c.strokePath([["M", X(LAYOUT.tear.inset), Y(top)], ["L", X(W - LAYOUT.tear.inset), Y(top)]]);
@@ -127,35 +138,46 @@ export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: Vector
   drawText(c, fonts.bold, "AKTİVASYON KODU", X(W / 2), Y(top + S.label.dy), S.label.size, COLORS.dark);
   drawText(c, fonts.mono, input.code ?? MASKED_CODE, X(W / 2), Y(top + S.code.dy), S.code.size, input.code ? COLORS.dark : COLORS.codeMasked, S.code.maxW);
   drawText(c, fonts.italic, "Bu kısmı aktif ettikten sonra koparıp atınız", X(W / 2), Y(top + S.note.dy), S.note.size, COLORS.ink, S.note.maxW);
-  c.restore();
-}
 
-export interface VectorOptions { bleedMm?: number; onProgress?: (done: number) => void }
-
-/** Pure function: the PDF bytes (one card per page). */
-export function buildVectorCardsBytes(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions = {}): Uint8Array {
-  const b = opts.bleedMm ?? BLEED_MM;
-  const pages = items.map((it, i) => {
-    const canvas = new PageCanvas(STICKER_MM.w + 2 * b, STICKER_H_MM + 2 * b);
-    drawVectorCard(canvas, it, fonts, b, b, b);
-    opts.onProgress?.(i + 1);
-    return { canvas, trimInsetMm: b };
-  });
-  return buildPdf(pages, { title: "QRwith cards (vector, 3 mm bleed)", producer: "QRwith" });
-}
-
-/** Browser entry: loads the fonts, builds the vector PDF, yields to the UI between cards. */
-export async function buildVectorCardsPdf(items: StickerInput[], opts: VectorOptions & { loader?: FontLoader } = {}): Promise<Blob> {
-  const fonts = await loadVectorFonts(opts.loader);
-  const b = opts.bleedMm ?? BLEED_MM;
-  const pages: { canvas: PageCanvas; trimInsetMm: number }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const canvas = new PageCanvas(STICKER_MM.w + 2 * b, STICKER_H_MM + 2 * b);
-    drawVectorCard(canvas, items[i], fonts, b, b, b);
-    pages.push({ canvas, trimInsetMm: b });
-    opts.onProgress?.(i + 1);
-    if (i % 5 === 4) await new Promise((r) => setTimeout(r, 0));
+  // --- the true cut line (both pieces), spot colour CutContour on the non-printing die-cut layer
+  if (o.cutLine) {
+    c.save(); c.beginLayer(0);
+    c.spotStroke(0); c.lineWidth(0.1); c.lineJoin(0);
+    c.strokePath(roundRectSegs(X(0), Y(0), W, top, R));
+    c.strokePath(roundRectSegs(X(0), Y(top), W, H - top, R));
+    c.endLayer(); c.restore();
   }
-  const bytes = buildPdf(pages, { title: "QRwith cards (vector, 3 mm bleed)", producer: "QRwith" });
-  return new Blob([bytes as BlobPart], { type: "application/pdf" });
+}
+
+export interface VectorOptions { onProgress?: (done: number) => void; /** draw the die-cut layer (default true) */ cutLine?: boolean }
+
+const PDF_INFO = { title: "QRwith cards (vector, A4 sheets 3 x 3)", producer: "QRwith" };
+const PDF_OPTS = { layers: [{ name: "Die-cut line (kesim cizgisi) - not printed" }], spots: [{ name: "CutContour", cmyk: [0, 1, 0, 0] as [number, number, number, number] }] };
+
+function makePages(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions) {
+  const pages: { canvas: PageCanvas; trimInsetMm: number }[] = [];
+  items.forEach((it, i) => {
+    const slot = i % SHEET_PER_PAGE;
+    if (slot === 0) pages.push({ canvas: new PageCanvas(SHEET.pageW, SHEET.pageH), trimInsetMm: 0 });
+    const { x, y } = sheetCell(slot);
+    drawVectorCard(pages[pages.length - 1].canvas, it, fonts, x, y, { bleed: SHEET.bleed, cutLine: opts.cutLine ?? true });
+    opts.onProgress?.(i + 1);
+  });
+  return pages;
+}
+
+/** Pure function: the PDF bytes (A4 sheets, 9 cards per page). */
+export function buildVectorSheetBytes(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions = {}): Uint8Array {
+  return buildPdf(makePages(items, fonts, opts), PDF_INFO, PDF_OPTS);
+}
+
+/** Browser entry: loads the fonts, builds the vector PDF page by page (the progress bar moves, the page stays responsive). */
+export async function buildVectorSheetPdf(items: StickerInput[], opts: VectorOptions & { loader?: FontLoader } = {}): Promise<Blob> {
+  const fonts = await loadVectorFonts(opts.loader);
+  const pages: { canvas: PageCanvas; trimInsetMm: number }[] = [];
+  for (let i = 0; i < items.length; i += SHEET_PER_PAGE) {
+    pages.push(...makePages(items.slice(i, i + SHEET_PER_PAGE), fonts, { cutLine: opts.cutLine, onProgress: (d) => opts.onProgress?.(i + d) }));
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  return new Blob([buildPdf(pages, PDF_INFO, PDF_OPTS) as BlobPart], { type: "application/pdf" });
 }
