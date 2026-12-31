@@ -10,10 +10,11 @@ import { MASKED_CODE, type StickerInput } from "./sticker";
  * The cards as a PURE VECTOR PDF for the print shop: the logo and the QR code are drawn as paths, every letter is converted
  * to outlines (no fonts to embed or substitute), nothing is a PNG / JPEG.
  *
- * Layout: A4 pages, 3 x 3 = 9 cards per page, centred, with gaps (6 mm between columns, 4 mm between rows) and wide margins.
- * The card is two rounded pieces (dark QR piece + light tear-off strip, 4 mm corners) that touch along the dashed tear line.
- * Every piece has 1.5 mm of bleed (artwork running past the cut line). The true cut line is on a separate "die-cut" layer in
- * the spot colour CutContour: it is visible on screen but is NOT printed. Colours are RGB.
+ * Layout: A4 pages, 3 x 4 = 12 cards per page, centred, with gaps (8 mm between columns, 4 mm between rows) and margins.
+ * The card is two rounded pieces (dark QR piece + small light tear-off strip, 3 mm corners) that touch along the dashed tear line.
+ * Every piece has 1.5 mm of bleed (artwork running past the cut line). Optionally (cutLine: true) the true cut line is added on a
+ * separate "die-cut" layer in the spot colour CutContour. It is OFF by default: phone PDF viewers ignore layer visibility and
+ * would show it as a thin pink outline. Colours are RGB.
  */
 export interface VectorFonts { bold: opentype.Font; italic: opentype.Font; mono: opentype.Font }
 
@@ -149,9 +150,9 @@ export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: Vector
   }
 }
 
-export interface VectorOptions { onProgress?: (done: number) => void; /** draw the die-cut layer (default true) */ cutLine?: boolean }
+export interface VectorOptions { onProgress?: (done: number) => void; /** add the die-cut layer (default false: some phone viewers show it as pink lines) */ cutLine?: boolean }
 
-const PDF_INFO = { title: "QRwith cards (vector, A4 sheets 3 x 3)", producer: "QRwith" };
+const PDF_INFO = { title: "QRwith cards (vector, A4 sheets 3 x 4)", producer: "QRwith" };
 const PDF_OPTS = { layers: [{ name: "Die-cut line (kesim cizgisi) - not printed" }], spots: [{ name: "CutContour", cmyk: [0, 1, 0, 0] as [number, number, number, number] }] };
 
 function makePages(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions) {
@@ -160,7 +161,7 @@ function makePages(items: StickerInput[], fonts: VectorFonts, opts: VectorOption
     const slot = i % SHEET_PER_PAGE;
     if (slot === 0) pages.push({ canvas: new PageCanvas(SHEET.pageW, SHEET.pageH), trimInsetMm: 0 });
     const { x, y } = sheetCell(slot);
-    drawVectorCard(pages[pages.length - 1].canvas, it, fonts, x, y, { bleed: SHEET.bleed, cutLine: opts.cutLine ?? true });
+    drawVectorCard(pages[pages.length - 1].canvas, it, fonts, x, y, { bleed: SHEET.bleed, cutLine: opts.cutLine ?? false });
     opts.onProgress?.(i + 1);
   });
   return pages;
@@ -168,7 +169,7 @@ function makePages(items: StickerInput[], fonts: VectorFonts, opts: VectorOption
 
 /** Pure function: the PDF bytes (A4 sheets, 9 cards per page). */
 export function buildVectorSheetBytes(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions = {}): Uint8Array {
-  return buildPdf(makePages(items, fonts, opts), PDF_INFO, PDF_OPTS);
+  return buildPdf(makePages(items, fonts, opts), PDF_INFO, opts.cutLine ? PDF_OPTS : {});
 }
 
 /** Browser entry: loads the fonts, builds the vector PDF page by page (the progress bar moves, the page stays responsive). */
@@ -179,5 +180,5 @@ export async function buildVectorSheetPdf(items: StickerInput[], opts: VectorOpt
     pages.push(...makePages(items.slice(i, i + SHEET_PER_PAGE), fonts, { cutLine: opts.cutLine, onProgress: (d) => opts.onProgress?.(i + d) }));
     await new Promise((r) => setTimeout(r, 0));
   }
-  return new Blob([buildPdf(pages, PDF_INFO, PDF_OPTS) as BlobPart], { type: "application/pdf" });
+  return new Blob([buildPdf(pages, PDF_INFO, opts.cutLine ? PDF_OPTS : {}) as BlobPart], { type: "application/pdf" });
 }

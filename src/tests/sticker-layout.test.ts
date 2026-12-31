@@ -2,20 +2,25 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LAYOUT, SHEET, SHEET_MARGIN_X, SHEET_MARGIN_Y, SHEET_PER_PAGE, STICKER_H_MM, STICKER_MM, sheetCell } from "@/lib/sticker-layout";
 
-describe("A4 sheet: 3 x 3 cards with gaps", () => {
-  it("is 9 cards per page of 60 x 92 mm", () => {
-    expect(SHEET_PER_PAGE).toBe(9); expect(STICKER_MM.w).toBe(60); expect(STICKER_H_MM).toBe(92);
+describe("A4 sheet: 3 x 4 = 12 cards with gaps", () => {
+  it("is 12 cards per page of 46 x 68 mm", () => {
+    expect(SHEET_PER_PAGE).toBe(12); expect(SHEET.cols).toBe(3); expect(SHEET.rows).toBe(4);
+    expect(STICKER_MM.w).toBe(46); expect(STICKER_H_MM).toBe(68);
   });
-  it("everything fits: centred, margins at least 6 mm, gaps 6 mm between columns and 4 mm between rows", () => {
-    expect(SHEET_MARGIN_X).toBe(9); expect(SHEET_MARGIN_Y).toBe(6.5);
-    expect(SHEET_MARGIN_X).toBeGreaterThanOrEqual(6); expect(SHEET_MARGIN_Y).toBeGreaterThanOrEqual(6);
-    const last = sheetCell(8);
+  it("the tear-off strip is as small as it can be (12.5 mm) and the QR frame is the biggest part of the card", () => {
+    expect(STICKER_MM.strip).toBeLessThanOrEqual(13); expect(STICKER_MM.top).toBeGreaterThan(4 * STICKER_MM.strip);
+  });
+  it("everything fits: centred, vertical margin at least 6 mm, gaps 8 mm between columns and 4 mm between rows", () => {
+    expect(SHEET_MARGIN_X).toBe(28); expect(SHEET_MARGIN_Y).toBe(6.5);
+    expect(SHEET_MARGIN_Y).toBeGreaterThanOrEqual(6);
+    const last = sheetCell(SHEET_PER_PAGE - 1);
     expect(last.x + STICKER_MM.w + SHEET_MARGIN_X).toBe(SHEET.pageW);   // right margin equals the left one
     expect(last.y + STICKER_H_MM + SHEET_MARGIN_Y).toBe(SHEET.pageH);   // bottom margin equals the top one
+    expect(SHEET.gapX).toBe(8); expect(SHEET.gapY).toBe(4);
   });
   it("cards never touch or overlap, bleed included", () => {
-    const cells = Array.from({ length: 9 }, (_, i) => sheetCell(i)), b = SHEET.bleed;
-    for (let i = 0; i < 9; i++) for (let j = i + 1; j < 9; j++) {
+    const n = SHEET_PER_PAGE, cells = Array.from({ length: n }, (_, i) => sheetCell(i)), b = SHEET.bleed;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const a = cells[i], c = cells[j];
       const dx = Math.abs(a.x - c.x) - STICKER_MM.w - 2 * b, dy = Math.abs(a.y - c.y) - STICKER_H_MM - 2 * b;
       expect(Math.max(dx, dy), `${i}/${j}`).toBeGreaterThan(0.5);        // at least half a millimetre of clear paper between neighbours' artwork
@@ -24,14 +29,16 @@ describe("A4 sheet: 3 x 3 cards with gaps", () => {
     for (const c of cells) { expect(c.x - b).toBeGreaterThan(5); expect(c.y - b).toBeGreaterThan(4.5); expect(c.x + STICKER_MM.w + b).toBeLessThan(SHEET.pageW - 5); expect(c.y + STICKER_H_MM + b).toBeLessThan(SHEET.pageH - 4.5); }
   });
   it("cells are in reading order: left to right, then the next row", () => {
-    expect(sheetCell(0)).toEqual({ x: 9, y: 6.5 }); expect(sheetCell(1).x).toBe(75); expect(sheetCell(2).x).toBe(141);
-    expect(sheetCell(3)).toEqual({ x: 9, y: 102.5 }); expect(sheetCell(8)).toEqual({ x: 141, y: 198.5 });
+    expect(sheetCell(0)).toEqual({ x: 28, y: 6.5 }); expect(sheetCell(1).x).toBe(82); expect(sheetCell(2).x).toBe(136);
+    expect(sheetCell(3)).toEqual({ x: 28, y: 78.5 }); expect(sheetCell(11)).toEqual({ x: 136, y: 222.5 });
   });
-  it("the strip is tall enough for its three texts and the rounded corners: label, code and note stay inside it", () => {
+  it("texts stay inside their pieces: strip texts below the tear line, serial above it, QR card inside the dark piece", () => {
     const S = LAYOUT.strip;
-    expect(S.label.dy).toBeGreaterThanOrEqual(4); expect(S.note.dy).toBeLessThanOrEqual(STICKER_MM.strip - 3);
+    expect(S.label.dy).toBeGreaterThanOrEqual(3); expect(S.note.dy).toBeLessThanOrEqual(STICKER_MM.strip - 2);
     expect(S.code.dy).toBeGreaterThan(S.label.dy); expect(S.note.dy).toBeGreaterThan(S.code.dy);
-    expect(LAYOUT.serial.y + 1.3 + 5).toBeLessThanOrEqual(STICKER_MM.top);            // 5 mm of dark green between the serial and the tear line
+    expect(S.code.maxW).toBeLessThan(STICKER_MM.w - 2 * LAYOUT.corner + 3);
+    expect(LAYOUT.serial.y + 1.1 + 2).toBeLessThanOrEqual(STICKER_MM.top);            // 2 mm of dark green under the serial
+    expect(LAYOUT.qr.y + LAYOUT.qr.card).toBeLessThan(LAYOUT.serial.y - 1);           // QR card ends above the serial
     expect(LAYOUT.tear.inset).toBeGreaterThanOrEqual(LAYOUT.corner);                   // the dashed line runs only along the flat part between the rounded corners
   });
   it("the browser-print CSS uses exactly the same numbers as the PDF", () => {

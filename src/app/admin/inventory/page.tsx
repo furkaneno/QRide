@@ -23,7 +23,7 @@ import { canShareFile, downloadFile, isTouchDevice, openFile, shareFile, toFile 
 import { downloadBlob, downloadCsv, downloadXlsx, qrUrl, siteBase, siteUrlProblem } from "@/lib/utils";
 import type { QrRecord } from "@/types";
 
-const PER_PAGE = SHEET_PER_PAGE; // 3 x 3 cards per A4 page (cards are 60 x 92 mm), both in the PDF and in the browser print
+const PER_PAGE = SHEET_PER_PAGE; // 3 x 4 = 12 cards per A4 page (cards are 46 x 68 mm), both in the PDF and in the browser print
 const MAX_LOADED = 2000;
 const DELETE_WORD = "DELETE";
 const LABEL = { unclaimed: "Unclaimed", active: "Active", deactivated: "Deactivated", suspended: "Suspended", code_revoked: "Code revoked" } as const;
@@ -350,7 +350,7 @@ export default function Inventory() {
               </ul>
             )}
             <p className="text-sm text-muted">{fresh.items.length} card(s) ready. Download them now. The codes are also kept in the admin-only section of Details / Edit. Keep printed cards private until the owner tears off the code strip.</p>
-            <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qrwith-vector-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download vector PDF for the print shop ({Math.ceil(fresh.items.length / PER_PAGE)} A4 page{fresh.items.length > PER_PAGE ? "s" : ""}, 9 cards each)</Button>
+            <Button className="w-full" disabled={working} onClick={() => pdf(withCodes(fresh), `qrwith-vector-cards-${fresh.batchId}.pdf`)}><FileDown className="h-4 w-4" />Download vector PDF for the print shop ({Math.ceil(fresh.items.length / PER_PAGE)} A4 page{fresh.items.length > PER_PAGE ? "s" : ""}, 12 cards each)</Button>
             <Button variant="secondary" className="w-full" disabled={working} onClick={() => { const f = fresh; setFresh(null); void (isTouchDevice() ? pdf(withCodes(f), `qrwith-vector-cards-${f.batchId}.pdf`) : print(withCodes(f))); }}><Printer className="h-4 w-4" />Print cards</Button>
             <Button variant="secondary" className="w-full" onClick={() => downloadXlsx(`qrwith-activation-codes-${fresh.batchId}.xlsx`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt), buildXlsx)}><Download className="h-4 w-4" />Activation codes (Excel .xlsx)</Button>
             <Button variant="ghost" className="w-full" onClick={() => downloadCsv(`qrwith-activation-codes-${fresh.batchId}.csv`, generatedRows(fresh.items, fresh.batchId, fresh.createdAt))}>Same data as CSV (UTF-8, ;)</Button>
@@ -403,7 +403,7 @@ export default function Inventory() {
             ) : (
               <p className="text-xs text-muted">Cards show each QR&apos;s current activation code. No code is changed.</p>
             )}
-            <p className="text-xs text-muted"><strong>Download PDF</strong> is the print-shop file: pure vector (QR code, logo and letters as outlines, no images), A4 pages with 3 x 3 = 9 cards and gaps between them, 1.5 mm bleed, cut line on a non-printing layer. <strong>Print</strong> prints the same layout on your own printer.</p>
+            <p className="text-xs text-muted"><strong>Download PDF</strong> is the print-shop file: pure vector (QR code, logo and letters as outlines, no images), A4 pages with 3 x 4 = 12 cards (46 x 68 mm) and gaps between them, 1.5 mm bleed. <strong>Print</strong> prints the same layout on your own printer.</p>
             <div className="flex gap-2">
               <Button variant="secondary" className="flex-1" disabled={busy} onClick={() => setSheetOpen(false)}>Cancel</Button>
               <Button variant="secondary" className="flex-1" disabled={!sheetValid || plan.included.length === 0 || copies === null || busy} onClick={() => void confirmSheet("pdf")}><FileDown className="h-4 w-4" />Download PDF</Button>

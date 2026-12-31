@@ -110,7 +110,7 @@ export function renderSticker(input: StickerInput, pxPerMm = PX_PER_MM): string 
     ctx.fillText(note, W / 2, mm(STICKER_MM.top + LAYOUT.strip.note.dy));
   }
 
-  ctx.strokeStyle = COLORS.mint; ctx.lineWidth = mm(0.4);
+  ctx.strokeStyle = COLORS.mint; ctx.lineWidth = mm(0.3);
   roundRect(ctx, 0, 0, W, tearY, cornerR); ctx.stroke(); roundRect(ctx, 0, tearY, W, H - tearY, cornerR); ctx.stroke();
   // the dashed tear line is drawn LAST so the outlines of the two pieces do not hide it
   ctx.strokeStyle = COLORS.brand; ctx.lineWidth = mm(LAYOUT.tear.width); ctx.setLineDash([mm(LAYOUT.tear.dash[0]), mm(LAYOUT.tear.dash[1])]);

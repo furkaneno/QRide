@@ -3,23 +3,25 @@
  * for screen / office printer) and the vector card (sticker-vector.ts: PDF for the print shop) both read it, so they always agree.
  *
  * The card is TWO rounded pieces that touch along the tear line: the dark green top piece (QR) and the light green tear-off
- * strip (activation code). Each piece has four rounded corners, so the corners where they meet leave small notches.
- * 60 x 92 mm in total (72.5 + 19.5) so that 3 x 3 cards fit an A4 sheet with gaps.
+ * strip (activation code, thrown away after activation, so it is as small as it can be). Each piece has four rounded
+ * corners, so the corners where they meet leave small notches.
+ * 46 x 68 mm in total (55.5 + 12.5) so that 3 x 4 = 12 cards fit an A4 sheet with gaps.
  */
-export const STICKER_MM = { w: 60, top: 72.5, strip: 19.5 } as const;
-export const STICKER_H_MM = STICKER_MM.top + STICKER_MM.strip; // 92
+export const STICKER_MM = { w: 46, top: 55.5, strip: 12.5 } as const;
+export const STICKER_H_MM = STICKER_MM.top + STICKER_MM.strip; // 68
 
 export const LAYOUT = {
   /** corner radius of both pieces */
-  corner: 4,
-  logo: { size: 7.4, gap: 2.2, y: 3.2, nameSize: 4.8, nameDy: 0.1 },
-  caption: { y: 14.3, size: 3 },
-  qr: { card: 46, y: 16.6, radius: 3, pad: 2.6, quiet: 1 },
-  serial: { y: 65.4, size: 2.6 },
+  corner: 3,
+  logo: { size: 5, gap: 1.6, y: 2, nameSize: 3.6, nameDy: 0.1 },
+  caption: { y: 9.3, size: 2.5 },
+  /** the QR card is almost as wide as the frame (4 mm each side) */
+  qr: { card: 37.9, y: 11.5, radius: 2.4, pad: 2, quiet: 1 },
+  serial: { y: 52.2, size: 2.1 },
   /** dashed tear line: runs along the flat part where the two pieces touch (between the rounded corners) */
-  tear: { inset: 5.5, width: 0.35, dash: [1.4, 1] as const },
+  tear: { inset: 4, width: 0.3, dash: [1.2, 0.9] as const },
   /** Strip texts, measured from the tear line downwards. */
-  strip: { label: { dy: 5, size: 2.2 }, code: { dy: 10.2, size: 4.6, maxW: 54 }, note: { dy: 15, size: 2.5, maxW: 54 } },
+  strip: { label: { dy: 3.3, size: 1.7 }, code: { dy: 7, size: 3.5, maxW: 40.5 }, note: { dy: 10.4, size: 1.9, maxW: 41 } },
 } as const;
 
 export const COLORS = {
@@ -28,16 +30,16 @@ export const COLORS = {
 } as const;
 
 /**
- * A4 print sheet: 3 columns x 3 rows = 9 cards per page, centred, with gaps between the cards and wide margins
+ * A4 print sheet: 3 columns x 4 rows = 12 cards per page, centred, with gaps between the cards and margins
  * (the print shop cuts along the gaps; office printers cannot print closer than about 4 mm to the edge).
  */
 export const SHEET = {
-  pageW: 210, pageH: 297, cols: 3, rows: 3, gapX: 6, gapY: 4,
+  pageW: 210, pageH: 297, cols: 3, rows: 4, gapX: 8, gapY: 4,
   /** extra artwork around every card (outside the cut line); smaller than half of the smallest gap so neighbours never touch */
   bleed: 1.5,
 } as const;
 export const SHEET_PER_PAGE = SHEET.cols * SHEET.rows;
-export const SHEET_MARGIN_X = (SHEET.pageW - (SHEET.cols * STICKER_MM.w + (SHEET.cols - 1) * SHEET.gapX)) / 2; // 9 mm
+export const SHEET_MARGIN_X = (SHEET.pageW - (SHEET.cols * STICKER_MM.w + (SHEET.cols - 1) * SHEET.gapX)) / 2; // 28 mm
 export const SHEET_MARGIN_Y = (SHEET.pageH - (SHEET.rows * STICKER_H_MM + (SHEET.rows - 1) * SHEET.gapY)) / 2; // 6.5 mm
 
 /** Top-left corner (mm, on the page) of the i-th card of a page. */

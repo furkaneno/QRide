@@ -25,9 +25,9 @@ describe("display status", () => {
 });
 
 describe("card geometry", () => {
-  it("every card carries the tear-off strip (constant 92 mm height) and the placeholder is never a plausible code", () => {
-    expect(stickerHeightMm()).toBe(92);
-    expect(stickerHeightMm(false)).toBe(92);
+  it("every card carries the tear-off strip (constant 68 mm height) and the placeholder is never a plausible code", () => {
+    expect(stickerHeightMm()).toBe(68);
+    expect(stickerHeightMm(false)).toBe(68);
     expect(MASKED_CODE).toMatch(/^[•]{4}( [•]{4}){3}$/);
   });
 });
