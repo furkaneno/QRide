@@ -109,9 +109,9 @@ Also check in the iPhone's own WhatsApp: New chat > search the owner's exact use
 - [ ] Print sheet > Print and > Download PDF: a "Your file is ready" box appears; "Share / Print / Save" opens the share sheet, "Open PDF" opens the PDF in the phone's viewer
 - [ ] Printed or saved card: the dashed tear line is clearly below #serial, nothing is cut off
 
-## Added in r16 (send the PDF to the print shop only after these)
-- [ ] Print sheet > Download PDF (computer AND phone): A4 pages with 12 cards (3 x 4) and visible gaps; the last page may have fewer
+## Added in r17 (send the PDF to the print shop only after these)
+- [ ] Print sheet > Download PDF (computer AND phone): A4 pages with 16 cards (4 x 4) and visible 4 mm gaps; the last page may have fewer
 - [ ] Open the PDF on the phone: no thin pink lines around the cards or the QR codes
 - [ ] Acrobat > Preflight / Output Preview (or ask the shop): no images, no fonts, nothing else; zoom 800 %: QR codes, logo and letters stay razor sharp
 - [ ] Print ONE page at 100 % ("actual size"), scan 3 printed QR codes with 2 phones (the QR modules are about 1 mm: scan from 20-40 cm); check the tear line and the notches look like the mock-up
-- [ ] Print sheet > Print (own printer) gives the same 3 x 4 layout on A4
+- [ ] Print sheet > Print (own printer) gives the same 4 x 4 layout on A4

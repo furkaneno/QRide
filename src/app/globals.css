@@ -29,9 +29,9 @@ body { @apply bg-paper font-sans text-ink antialiased; overflow-x: hidden; -webk
   body { background: #fff; }
   .no-print, [data-sonner-toaster] { display: none !important; }
   .print-only { display: block; }
-  /* One A4 page = 3 x 4 cards of 46 mm, 8 mm between columns, 4 mm between rows, centred (margins 28 mm left/right, 6.5 mm top/bottom).
+  /* One A4 page = 4 x 4 cards of 46 x 68 mm, 4 mm between columns and rows, centred (margins 7 mm left/right, 6.5 mm top/bottom).
      The same numbers as SHEET in src/lib/sticker-layout.ts (a test keeps them equal). */
-  .print-page { display: grid; grid-template-columns: repeat(3, 46mm); column-gap: 8mm; row-gap: 4mm; align-content: start; width: 210mm; height: 297mm; padding: 6.5mm 28mm; box-sizing: border-box; overflow: hidden; break-after: page; break-inside: avoid; }
+  .print-page { display: grid; grid-template-columns: repeat(4, 46mm); column-gap: 4mm; row-gap: 4mm; align-content: start; width: 210mm; height: 297mm; padding: 6.5mm 7mm; box-sizing: border-box; overflow: hidden; break-after: page; break-inside: avoid; }
   .print-page:last-child { break-after: auto; }
   .print-page img { display: block; width: 46mm; height: auto; }
 }

@@ -10,7 +10,7 @@ import { MASKED_CODE, type StickerInput } from "./sticker";
  * The cards as a PURE VECTOR PDF for the print shop: the logo and the QR code are drawn as paths, every letter is converted
  * to outlines (no fonts to embed or substitute), nothing is a PNG / JPEG.
  *
- * Layout: A4 pages, 3 x 4 = 12 cards per page, centred, with gaps (8 mm between columns, 4 mm between rows) and margins.
+ * Layout: A4 pages, 4 x 4 = 16 cards per page, centred, with 4 mm gaps between the cards (for cutting) and margins.
  * The card is two rounded pieces (dark QR piece + small light tear-off strip, 3 mm corners) that touch along the dashed tear line.
  * Every piece has 1.5 mm of bleed (artwork running past the cut line). Optionally (cutLine: true) the true cut line is added on a
  * separate "die-cut" layer in the spot colour CutContour. It is OFF by default: phone PDF viewers ignore layer visibility and
@@ -152,7 +152,7 @@ export function drawVectorCard(c: PageCanvas, input: StickerInput, fonts: Vector
 
 export interface VectorOptions { onProgress?: (done: number) => void; /** add the die-cut layer (default false: some phone viewers show it as pink lines) */ cutLine?: boolean }
 
-const PDF_INFO = { title: "QRwith cards (vector, A4 sheets 3 x 4)", producer: "QRwith" };
+const PDF_INFO = { title: "QRwith cards (vector, A4 sheets 4 x 4)", producer: "QRwith" };
 const PDF_OPTS = { layers: [{ name: "Die-cut line (kesim cizgisi) - not printed" }], spots: [{ name: "CutContour", cmyk: [0, 1, 0, 0] as [number, number, number, number] }] };
 
 function makePages(items: StickerInput[], fonts: VectorFonts, opts: VectorOptions) {

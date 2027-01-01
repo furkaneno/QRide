@@ -81,10 +81,10 @@ describe("page drawing", () => {
 const many = (n: number, withCode = true) => Array.from({ length: n }, (_, i) => { const t = String(i).padStart(12, "A"); return { url: `https://qrwith.vercel.app/q/${t}`, token: t, ...(withCode ? { code: "DYG7 C2VQ H95C JZH9" } : {}) }; });
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
-describe("the vector print-shop PDF (A4 sheets, 3 x 4 = 12 cards)", () => {
-  it("is a valid PDF: header, 2 pages for 13 cards, every xref entry points at its object", async () => {
+describe("the vector print-shop PDF (A4 sheets, 4 x 4 = 16 cards)", () => {
+  it("is a valid PDF: header, 2 pages for 17 cards, every xref entry points at its object", async () => {
     const fonts = await loadVectorFonts(loader);
-    const pdf = buildVectorSheetBytes(many(13), fonts, { cutLine: true }); const txt = latin(pdf);
+    const pdf = buildVectorSheetBytes(many(17), fonts, { cutLine: true }); const txt = latin(pdf);
     expect(txt.startsWith("%PDF-1.5")).toBe(true); expect(txt.trimEnd().endsWith("%%EOF")).toBe(true);
     expect(txt).toMatch(/\/Type \/Pages \/Count 2 /);
     const xr = txt.slice(txt.lastIndexOf("\nxref\n") + 1).split("\n"); const size = Number(xr[1].split(" ")[1]);
@@ -92,22 +92,22 @@ describe("the vector print-shop PDF (A4 sheets, 3 x 4 = 12 cards)", () => {
     for (let id = 1; id < size; id++) { const off = Number(xr[2 + id].slice(0, 10)); expect(txt.slice(off, off + 8)).toBe(`${id} 0 obj\n`.slice(0, 8)); }
     expect(Number(txt.match(/startxref\n(\d+)/)![1])).toBe(txt.lastIndexOf("\nxref\n") + 1);
   });
-  it("pages are A4 (210 x 297 mm) and hold 12 cards each: 12 + 12 + 1 for 25 cards", async () => {
-    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(25), fonts, { cutLine: true }); const txt = latin(pdf);
+  it("pages are A4 (210 x 297 mm) and hold 16 cards each: 16 + 16 + 1 for 33 cards", async () => {
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(33), fonts, { cutLine: true }); const txt = latin(pdf);
     expect(count(txt, /\/Type \/Page /g)).toBe(3);
     expect(count(txt, new RegExp(`/MediaBox \\[0 0 ${ptn(210)} ${ptn(297)}\\]`, "g"))).toBe(3);
     const perPage = pageStreams(pdf).map((c) => count(c, /\/OC \/OC0 BDC/g));       // one die-cut block per card
-    expect(perPage).toEqual([12, 12, 1]);
-    expect(SHEET_PER_PAGE).toBe(12);
+    expect(perPage).toEqual([16, 16, 1]);
+    expect(SHEET_PER_PAGE).toBe(16);
   });
-  it("an empty list gives a valid empty document, exactly 12 cards give exactly one page", async () => {
+  it("an empty list gives a valid empty document, exactly 16 cards give exactly one page", async () => {
     const fonts = await loadVectorFonts(loader);
     expect(count(latin(buildVectorSheetBytes([], fonts)), /\/Type \/Page /g)).toBe(0);
-    expect(count(latin(buildVectorSheetBytes(many(12), fonts)), /\/Type \/Page /g)).toBe(1);
-    expect(count(latin(buildVectorSheetBytes(many(13), fonts)), /\/Type \/Page /g)).toBe(2);
+    expect(count(latin(buildVectorSheetBytes(many(16), fonts)), /\/Type \/Page /g)).toBe(1);
+    expect(count(latin(buildVectorSheetBytes(many(17), fonts)), /\/Type \/Page /g)).toBe(2);
   });
   it("contains ONLY vector geometry: no images, no fonts, no text operators, no external objects", async () => {
-    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(12).concat(many(2, false)), fonts);
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(16).concat(many(2, false)), fonts);
     const raw = latin(pdf);
     for (const bad of ["/Subtype /Image", "/XObject", "/Font", "/DCTDecode", "/JPXDecode", "/CCITTFax", "/JBIG2"]) expect(raw, bad).not.toContain(bad);
     for (const content of pageStreams(pdf)) {
@@ -118,36 +118,36 @@ describe("the vector print-shop PDF (A4 sheets, 3 x 4 = 12 cards)", () => {
     }
   });
   it("rounded pieces with bleed: every card clips the dark and the light piece separately (no hairline between them)", async () => {
-    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(12), fonts));
-    expect(count(page, /\bW n\b/g)).toBe(2 * 12);
+    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(16), fonts));
+    expect(count(page, /\bW n\b/g)).toBe(2 * 16);
     expect(count(page, /\bq\b/g)).toBeGreaterThanOrEqual(count(page, /\bQ\b/g));
     expect(count(page, /\bq\b/g)).toBe(count(page, /\bQ\b/g));                   // every save has its restore
   });
   it("the OPTIONAL die-cut line (cutLine: true): a non-printing layer in the spot colour CutContour, two rounded pieces per card", async () => {
-    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(12), fonts, { cutLine: true }); const raw = latin(pdf);
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(16), fonts, { cutLine: true }); const raw = latin(pdf);
     expect(raw).toMatch(/\/OCProperties << \/OCGs \[4 0 R\]/);
     expect(raw).toMatch(/\/Type \/OCG \/Name \(Die-cut line/);
     expect(raw).toMatch(/\/Print << \/PrintState \/OFF >>/); expect(raw).toMatch(/\/View << \/ViewState \/ON >>/);
     expect(raw).toMatch(/\/ColorSpace << \/CS0 \[\/Separation \/CutContour \/DeviceCMYK/);
     expect(raw).toMatch(/\/Properties << \/OC0 4 0 R >>/);
     const [page] = pageStreams(pdf);
-    expect(count(page, /\/CS0 CS 1 SCN/g)).toBe(12);
-    expect(count(page, /\bEMC\b/g)).toBe(12);
+    expect(count(page, /\/CS0 CS 1 SCN/g)).toBe(16);
+    expect(count(page, /\bEMC\b/g)).toBe(16);
     const block = page.split("/OC /OC0 BDC")[1].split("EMC")[0];
     expect(count(block, /\bS\b/g)).toBe(2);                                         // dark piece + light piece outlines
     expect(count(block, /\bc\b/g)).toBe(8);                                         // 4 rounded corners each
   });
   it("by default there is NO die-cut layer at all (phone viewers would show it as pink lines): no layer, no spot colour, no marked content", async () => {
-    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(12), fonts); const raw = latin(pdf);
+    const fonts = await loadVectorFonts(loader); const pdf = buildVectorSheetBytes(many(16), fonts); const raw = latin(pdf);
     for (const bad of ["OCProperties", "/OCG", "/Properties", "Separation", "CutContour", "/ColorSpace"]) expect(raw, bad).not.toContain(bad);
     const [page] = pageStreams(pdf);
     expect(page).not.toMatch(/BDC|EMC|SCN|\bCS\b/);
-    expect(count(latin(buildVectorSheetBytes(many(12), fonts, { cutLine: true })), /Separation/g)).toBe(1);
+    expect(count(latin(buildVectorSheetBytes(many(16), fonts, { cutLine: true })), /Separation/g)).toBe(1);
   });
   it("each card sits in its grid cell: the die-cut outline of card i starts exactly where sheetCell(i) says (4 -> corner radius 3 mm)", async () => {
-    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(12), fonts, { cutLine: true }));
+    const fonts = await loadVectorFonts(loader); const [page] = pageStreams(buildVectorSheetBytes(many(16), fonts, { cutLine: true }));
     const blocks = page.split("/OC /OC0 BDC").slice(1);
-    expect(blocks).toHaveLength(12);
+    expect(blocks).toHaveLength(16);
     const PT = 72 / 25.4;
     blocks.forEach((blk, i) => {
       const m = /([\d.]+) ([\d.]+) m/.exec(blk)!;                          // first point: top edge of the dark piece, after the 4 mm corner
@@ -180,11 +180,11 @@ describe("the vector print-shop PDF (A4 sheets, 3 x 4 = 12 cards)", () => {
     const blob = await buildVectorSheetPdf(CARDS, { loader }); const bytes = buildVectorSheetBytes(CARDS, fonts);
     expect(blob.size).toBe(bytes.length);
   });
-  it("100 cards (9 pages) build quickly and stay small (vector, compressed)", async () => {
+  it("100 cards (7 pages) build quickly and stay small (vector, compressed)", async () => {
     const fonts = await loadVectorFonts(loader);
     const t0 = Date.now(); const pdf = buildVectorSheetBytes(many(100), fonts);
     expect(Date.now() - t0).toBeLessThan(10000); expect(pdf.length).toBeLessThan(3_000_000);
-    expect(count(latin(pdf), /\/Type \/Page /g)).toBe(9);
+    expect(count(latin(pdf), /\/Type \/Page /g)).toBe(7);
   });
   it("a missing font file gives a clear error instead of a broken PDF", async () => {
     await expect(loadVectorFonts(async () => { throw new Error("Could not load the font Geist-Bold.ttf (404)."); })).rejects.toThrow(/Geist-Bold/);
@@ -193,7 +193,7 @@ describe("the vector print-shop PDF (A4 sheets, 3 x 4 = 12 cards)", () => {
     const c = new PageCanvas(10, 10); const pdf = latin(buildPdf([{ canvas: c, trimInsetMm: 0 }], { title: "T (x)", producer: "P" }));
     expect(pdf).toContain("/Title (T \\(x\\))"); expect(pdf).not.toContain("OCProperties");
   });
-  it("sheet geometry check: cell 0 starts 28 mm from the left and 6.5 mm from the top", () => {
-    expect(sheetCell(0)).toEqual({ x: 28, y: 6.5 }); expect(SHEET.bleed).toBe(1.5); expect(STICKER_MM.w + SHEET.gapX).toBe(54); expect(STICKER_H_MM + SHEET.gapY).toBe(72);
+  it("sheet geometry check: cell 0 starts 7 mm from the left and 6.5 mm from the top", () => {
+    expect(sheetCell(0)).toEqual({ x: 7, y: 6.5 }); expect(SHEET.bleed).toBe(1.5); expect(STICKER_MM.w + SHEET.gapX).toBe(50); expect(STICKER_H_MM + SHEET.gapY).toBe(72);
   });
 });
